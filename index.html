@@ -387,6 +387,34 @@ function addMessage(type, text) {
 }
 
 // =================================
+// 호출어 인식 시스템
+// =================================
+
+function isWakePhrase(text) {
+  const normalized = text
+    .toLowerCase()
+    .replace(/[.,!?~]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return (
+    normalized === "안녕" ||
+    normalized === "안녕 자비스" ||
+    normalized === "자비스"
+  );
+}
+
+function getEnglishVoice() {
+  return availableVoices.find(item =>
+    item.lang.toLowerCase().startsWith("en")
+  ) || null;
+}
+
+function respondToWakePhrase() {
+  jarvisReply("Yes, sir?", getEnglishVoice());
+}
+
+// =================================
 // 음성 설정 시스템
 // =================================
 
@@ -408,7 +436,6 @@ function loadVoices() {
     return;
   }
 
-  // 한국어 음성을 먼저 표시
   const sortedVoices = [...availableVoices].sort((a, b) => {
     const aKorean = a.lang.toLowerCase().startsWith("ko");
     const bKorean = b.lang.toLowerCase().startsWith("ko");
@@ -480,7 +507,6 @@ testVoice.addEventListener("click", () => {
   speak("안녕하세요. 저는 자비스입니다. 음성 시스템을 확인하고 있습니다.");
 });
 
-// iPad Safari는 음성 목록을 늦게 불러올 수 있음
 loadVoices();
 
 if (typeof synth.onvoiceschanged !== "undefined") {
@@ -530,7 +556,7 @@ enableVoice.addEventListener("click", async () => {
   status.textContent = "VOICE SYSTEM · READY";
 });
 
-function speak(text) {
+function speak(text, voiceOverride = null) {
   if (!voiceEnabled || !text) {
     return;
   }
@@ -539,12 +565,14 @@ function speak(text) {
 
   const speech = new SpeechSynthesisUtterance(text);
 
-  speech.lang = selectedVoice
-    ? selectedVoice.lang
+  const voiceToUse = voiceOverride || selectedVoice;
+
+  speech.lang = voiceToUse
+    ? voiceToUse.lang
     : "ko-KR";
 
-  if (selectedVoice) {
-    speech.voice = selectedVoice;
+  if (voiceToUse) {
+    speech.voice = voiceToUse;
   }
 
   speech.rate = 1;
@@ -861,10 +889,10 @@ function handleTimerCommand(text) {
   return false;
 }
 
-function jarvisReply(message) {
+function jarvisReply(message, voiceOverride = null) {
   addMessage("jarvis", "JARVIS: " + message);
   lastReply = message;
-  speak(message);
+  speak(message, voiceOverride);
 }
 
 pauseTimer.addEventListener("click", pauseTimerAction);
@@ -921,9 +949,16 @@ function setupSpeechRecognition() {
     if (finalText.trim()) {
       const command = finalText.trim();
 
-      if (handleTimerCommand(command)) {
+      if (isWakePhrase(command)) {
+        input.value = "";
+        addMessage("user", "YOU: " + command);
+        respondToWakePhrase();
+        status.textContent = "WAKE WORD · ACTIVATED";
+
+      } else if (handleTimerCommand(command)) {
         input.value = "";
         status.textContent = "TIMER COMMAND · EXECUTED";
+
       } else {
         input.value = (
           input.value + " " + command
@@ -1172,6 +1207,14 @@ async function sendMessage() {
   const value = input.value.trim();
 
   if (!value || !engine || busy) return;
+
+  if (isWakePhrase(value)) {
+    addMessage("user", "YOU: " + value);
+    input.value = "";
+    respondToWakePhrase();
+    status.textContent = "WAKE WORD · ACTIVATED";
+    return;
+  }
 
   if (handleTimerCommand(value)) {
     addMessage("user", "YOU: " + value);
