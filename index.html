@@ -70,6 +70,7 @@ main {
   color: #6da9bb;
   margin: 20px;
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 #chat {
@@ -116,21 +117,23 @@ button {
   background: #0b2635;
   color: #8cecff;
   font-size: 15px;
+  cursor: pointer;
 }
 
 button:disabled {
   opacity: 0.45;
+  cursor: not-allowed;
 }
 
-#enableVoice {
+#enableVoice,
+#mic,
+#clearMemory {
   width: 100%;
   margin-top: 12px;
-  background: #123c50;
 }
 
+#enableVoice,
 #mic {
-  width: 100%;
-  margin-top: 12px;
   background: #123c50;
 }
 
@@ -146,8 +149,6 @@ button:disabled {
 }
 
 #clearMemory {
-  width: 100%;
-  margin-top: 12px;
   border-color: #8b5260;
   color: #ffabb8;
   background: #291521;
@@ -180,9 +181,13 @@ footer {
     </div>
   </div>
 
-  <button id="enableVoice">VOICE SYSTEM 활성화</button>
+  <button id="enableVoice">
+    VOICE SYSTEM 활성화
+  </button>
 
-  <button id="mic" disabled>🎙 마이크로 말하기</button>
+  <button id="mic" disabled>
+    🎙 마이크로 말하기 · AI 준비 중
+  </button>
 
   <div class="controls">
     <input id="input"
@@ -196,7 +201,9 @@ footer {
     <button id="stopVoice">음성 중지</button>
   </div>
 
-  <button id="clearMemory">대화 기록 초기화</button>
+  <button id="clearMemory">
+    대화 기록 초기화
+  </button>
 
 </main>
 
@@ -220,25 +227,26 @@ const clearMemory = document.getElementById("clearMemory");
 const mic = document.getElementById("mic");
 
 let engine = null;
+let db = null;
 let lastReply = "";
 let busy = false;
 let voiceEnabled = false;
-let db = null;
 let recognition = null;
 let isListening = false;
 
 const synth = window.speechSynthesis;
 
-const conversation = [
-  {
-    role: "system",
-    content:
-      "너는 J.A.R.V.I.S.라는 개인 AI 비서다. " +
-      "항상 한국어로 자연스럽고 명확하게 대답한다. " +
-      "사용자를 존중하고 실용적으로 답변한다. " +
-      "이전 대화 내용을 참고하여 문맥에 맞게 대답한다."
-  }
-];
+const SYSTEM_PROMPT = {
+  role: "system",
+  content:
+    "너는 J.A.R.V.I.S.라는 개인 AI 비서다. " +
+    "항상 한국어로 자연스럽고 명확하게 대답한다. " +
+    "사용자를 존중하고 실용적으로 답변한다. " +
+    "이전 대화 내용을 참고하여 문맥에 맞게 대답한다."
+};
+
+// AI 대화 기록
+const conversation = [SYSTEM_PROMPT];
 
 // IndexedDB 연결
 function openMemoryDB() {
@@ -261,7 +269,9 @@ function openMemoryDB() {
       resolve(db);
     };
 
-    request.onerror = () => reject(request.error);
+    request.onerror = () => {
+      reject(request.error);
+    };
   });
 }
 
@@ -269,15 +279,14 @@ function openMemoryDB() {
 function saveMemory(role, content) {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction("messages", "readwrite");
-    const store = transaction.objectStore("messages");
 
-    store.add({
-      role,
-      content,
+    transaction.objectStore("messages").add({
+      role: role,
+      content: content,
       date: Date.now()
     });
 
-    transaction.oncomplete = () => resolve();
+    transaction.oncomplete = resolve;
     transaction.onerror = () => reject(transaction.error);
   });
 }
@@ -286,8 +295,7 @@ function saveMemory(role, content) {
 function loadMemory() {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction("messages", "readonly");
-    const store = transaction.objectStore("messages");
-    const request = store.getAll();
+    const request = transaction.objectStore("messages").getAll();
 
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -297,14 +305,17 @@ function loadMemory() {
 // 화면에 메시지 추가
 function addMessage(type, text) {
   const message = document.createElement("div");
+
   message.className = "message " + type;
   message.textContent = text;
+
   chat.appendChild(message);
   chat.scrollTop = chat.scrollHeight;
+
   return message;
 }
 
-// 음성 활성화
+// 음성 출력 활성화
 enableVoice.addEventListener("click", () => {
   if (!("speechSynthesis" in window)) {
     status.textContent = "VOICE SYSTEM · NOT SUPPORTED";
@@ -317,15 +328,13 @@ enableVoice.addEventListener("click", () => {
   silentSpeech.lang = "ko-KR";
   silentSpeech.volume = 0;
 
-  silentSpeech.onerror = () => {
-    status.textContent = "VOICE SYSTEM · ACTIVATION ERROR";
-  };
-
   synth.speak(silentSpeech);
 
   voiceEnabled = true;
+
   enableVoice.textContent = "VOICE SYSTEM · ACTIVE";
   enableVoice.disabled = true;
+
   status.textContent = "VOICE SYSTEM · READY";
 });
 
@@ -360,15 +369,16 @@ function speak(text) {
   synth.speak(speech);
 }
 
-// 음성 인식 시스템 설정
+// 음성 인식 설정
 function setupSpeechRecognition() {
   const SpeechRecognition =
     window.SpeechRecognition ||
     window.webkitSpeechRecognition;
 
   if (!SpeechRecognition) {
+    recognition = null;
     mic.disabled = true;
-    mic.textContent = "음성 인식 미지원 브라우저";
+    mic.textContent = "🎙 이 브라우저는 음성 인식을 지원하지 않습니다.";
     return;
   }
 
@@ -381,8 +391,10 @@ function setupSpeechRecognition() {
 
   recognition.onstart = () => {
     isListening = true;
+
     mic.classList.add("listening");
     mic.textContent = "🔴 듣는 중... 누르면 종료";
+
     status.textContent = "VOICE INPUT · LISTENING";
   };
 
@@ -391,18 +403,23 @@ function setupSpeechRecognition() {
     let interimText = "";
 
     for (let i = event.resultIndex; i < event.results.length; i++) {
-      const text = event.results[i][0].transcript;
+      const recognizedText = event.results[i][0].transcript;
 
       if (event.results[i].isFinal) {
-        finalText += text;
+        finalText += recognizedText;
       } else {
-        interimText += text;
+        interimText += recognizedText;
       }
     }
 
-    if (finalText) {
-      input.value = (input.value + " " + finalText).trim();
-    } else if (interimText) {
+    if (finalText.trim()) {
+      input.value = (
+        input.value + " " + finalText
+      ).trim();
+
+      status.textContent = "VOICE INPUT · TEXT READY";
+
+    } else if (interimText.trim()) {
       status.textContent = "인식 중: " + interimText;
     }
   };
@@ -418,6 +435,7 @@ function setupSpeechRecognition() {
 
   recognition.onend = () => {
     isListening = false;
+
     mic.classList.remove("listening");
     mic.textContent = "🎙 마이크로 말하기";
 
@@ -451,7 +469,17 @@ mic.addEventListener("click", () => {
   }
 });
 
-// 대화 초기화
+// 최근 대화 구성
+function getRecentConversation() {
+  const recentMessages = conversation.slice(1).slice(-40);
+
+  return [
+    SYSTEM_PROMPT,
+    ...recentMessages
+  ];
+}
+
+// 대화 기록 초기화
 clearMemory.addEventListener("click", async () => {
   if (busy || !db) return;
 
@@ -464,13 +492,16 @@ clearMemory.addEventListener("click", async () => {
   try {
     await new Promise((resolve, reject) => {
       const transaction = db.transaction("messages", "readwrite");
+
       transaction.objectStore("messages").clear();
 
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);
     });
 
-    conversation.length = 1;
+    conversation.length = 0;
+    conversation.push(SYSTEM_PROMPT);
+
     lastReply = "";
     chat.innerHTML = "";
 
@@ -496,13 +527,21 @@ async function startAI() {
     const savedMessages = await loadMemory();
 
     for (const item of savedMessages) {
+      if (
+        item.role !== "user" &&
+        item.role !== "assistant"
+      ) continue;
+
       conversation.push({
         role: item.role,
         content: item.content
       });
 
-      const type = item.role === "user" ? "user" : "jarvis";
-      const prefix = item.role === "user" ? "YOU: " : "JARVIS: ";
+      const type =
+        item.role === "user" ? "user" : "jarvis";
+
+      const prefix =
+        item.role === "user" ? "YOU: " : "JARVIS: ";
 
       addMessage(type, prefix + item.content);
 
@@ -534,20 +573,17 @@ async function startAI() {
 
     if (recognition) {
       mic.disabled = false;
+      mic.textContent = "🎙 마이크로 말하기";
     }
 
   } catch (error) {
     status.textContent = "SYSTEM INITIALIZATION FAILED";
-    addMessage("jarvis", "JARVIS 오류: " + error.message);
-  }
-}
 
-// 최근 대화 40개 사용
-function getRecentConversation() {
-  return [
-    conversation[0],
-    ...conversation.slice(-40)
-  ];
+    addMessage(
+      "jarvis",
+      "JARVIS 오류: " + error.message
+    );
+  }
 }
 
 // 메시지 전송
@@ -561,11 +597,13 @@ async function sendMessage() {
   }
 
   busy = true;
+
   send.disabled = true;
   input.disabled = true;
   mic.disabled = true;
 
   addMessage("user", "YOU: " + value);
+
   input.value = "";
 
   const loading = addMessage(
@@ -598,8 +636,13 @@ async function sendMessage() {
       content: reply
     });
 
-    await saveMemory("user", value);
-    await saveMemory("assistant", reply);
+    // 대화 저장
+    try {
+      await saveMemory("user", value);
+      await saveMemory("assistant", reply);
+    } catch (memoryError) {
+      status.textContent = "MEMORY SAVE WARNING";
+    }
 
     speak(reply);
 
@@ -608,30 +651,31 @@ async function sendMessage() {
 
     conversation.pop();
 
-    if (conversation[conversation.length - 1]?.role === "user") {
-      conversation.pop();
-    }
-
     status.textContent = "MESSAGE PROCESSING FAILED";
   }
 
   busy = false;
+
   send.disabled = false;
   input.disabled = false;
   mic.disabled = !recognition;
+
   input.focus();
+
   chat.scrollTop = chat.scrollHeight;
 }
 
+// 전송 버튼
 send.addEventListener("click", sendMessage);
 
+// Enter 키 전송
 input.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     sendMessage();
   }
 });
 
-// 마지막 답변 듣기
+// 마지막 답변 다시 듣기
 voice.addEventListener("click", () => {
   if (!lastReply) {
     status.textContent = "먼저 JARVIS에게 질문해 주세요.";
@@ -644,9 +688,11 @@ voice.addEventListener("click", () => {
 // 음성 중지
 stopVoice.addEventListener("click", () => {
   synth.cancel();
+
   status.textContent = "VOICE SYSTEM · STOPPED";
 });
 
+// 시스템 시작
 startAI();
 
 </script>
