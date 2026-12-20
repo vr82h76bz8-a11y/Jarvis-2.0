@@ -122,6 +122,12 @@ button:disabled {
   opacity: 0.45;
 }
 
+#enableVoice {
+  width: 100%;
+  margin-top: 12px;
+  background: #123c50;
+}
+
 footer {
   color: #456a7c;
   margin: 25px;
@@ -148,6 +154,8 @@ footer {
       JARVIS: 안녕하세요. 시스템을 시작하고 있습니다.
     </div>
   </div>
+
+  <button id="enableVoice">VOICE SYSTEM 활성화</button>
 
   <div class="controls">
     <input id="input"
@@ -178,10 +186,14 @@ const input = document.getElementById("input");
 const send = document.getElementById("send");
 const voice = document.getElementById("voice");
 const stopVoice = document.getElementById("stopVoice");
+const enableVoice = document.getElementById("enableVoice");
 
 let engine = null;
 let lastReply = "";
 let busy = false;
+let voiceEnabled = false;
+
+const synth = window.speechSynthesis;
 
 const conversation = [
   {
@@ -202,14 +214,47 @@ function addMessage(type, text) {
   return message;
 }
 
-// 음성 출력 함수
-function speak(text) {
+// 음성 시스템 최초 활성화
+enableVoice.addEventListener("click", () => {
   if (!("speechSynthesis" in window)) {
     status.textContent = "VOICE SYSTEM · NOT SUPPORTED";
     return;
   }
 
-  speechSynthesis.cancel();
+  synth.cancel();
+
+  const silentSpeech = new SpeechSynthesisUtterance(" ");
+  silentSpeech.lang = "ko-KR";
+  silentSpeech.volume = 0;
+
+  silentSpeech.onend = () => {
+    voiceEnabled = true;
+    enableVoice.textContent = "VOICE SYSTEM · ACTIVE";
+    enableVoice.disabled = true;
+    status.textContent = "VOICE SYSTEM · READY";
+  };
+
+  silentSpeech.onerror = () => {
+    status.textContent = "VOICE SYSTEM · ACTIVATION ERROR";
+  };
+
+  synth.speak(silentSpeech);
+
+  // 일부 Safari에서 무음 발화 이벤트가 발생하지 않는 경우 대비
+  voiceEnabled = true;
+  enableVoice.textContent = "VOICE SYSTEM · ACTIVE";
+  enableVoice.disabled = true;
+  status.textContent = "VOICE SYSTEM · READY";
+});
+
+// 음성 출력
+function speak(text) {
+  if (!voiceEnabled || !text) {
+    status.textContent = "VOICE SYSTEM · ACTIVATE FIRST";
+    return;
+  }
+
+  synth.cancel();
 
   const speech = new SpeechSynthesisUtterance(text);
 
@@ -230,7 +275,7 @@ function speak(text) {
     status.textContent = "VOICE ERROR · " + event.error;
   };
 
-  speechSynthesis.speak(speech);
+  synth.speak(speech);
 }
 
 // AI 초기화
@@ -261,7 +306,7 @@ async function startAI() {
   }
 }
 
-// 메시지 전송 및 AI 응답
+// 메시지 전송
 async function sendMessage() {
   const value = input.value.trim();
 
@@ -304,7 +349,7 @@ async function sendMessage() {
       content: reply
     });
 
-    // 답변 생성 직후 자동 음성 출력
+    // 답변 생성 후 자동 음성 출력
     speak(reply);
 
   } catch (error) {
@@ -319,10 +364,8 @@ async function sendMessage() {
   chat.scrollTop = chat.scrollHeight;
 }
 
-// 전송 버튼
 send.addEventListener("click", sendMessage);
 
-// Enter 키
 input.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     sendMessage();
@@ -341,17 +384,13 @@ voice.addEventListener("click", () => {
 
 // 음성 중지
 stopVoice.addEventListener("click", () => {
-  if ("speechSynthesis" in window) {
-    speechSynthesis.cancel();
-    status.textContent = "VOICE SYSTEM · STOPPED";
-  }
+  synth.cancel();
+  status.textContent = "VOICE SYSTEM · STOPPED";
 });
 
-// 시스템 시작
 startAI();
 
 </script>
 
 </body>
 </html>
-
