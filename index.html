@@ -1,0 +1,160 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J.A.R.V.I.S.</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #050b13;
+  color: #b9f5ff;
+  font-family: Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+header {
+  width: 100%;
+  padding: 24px;
+  text-align: center;
+  letter-spacing: 5px;
+  border-bottom: 1px solid #16465b;
+}
+header small {
+  display: block;
+  margin-top: 8px;
+  color: #548da3;
+  letter-spacing: 3px;
+}
+main {
+  width: min(92%, 650px);
+  margin: 35px auto;
+  text-align: center;
+}
+.core {
+  width: 190px;
+  height: 190px;
+  margin: 25px auto;
+  border: 2px solid #36dfff;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 25px #087eaa, inset 0 0 25px #087eaa;
+  animation: pulse 3s infinite;
+}
+.core span {
+  font-size: 48px;
+  text-shadow: 0 0 20px #36dfff;
+}
+@keyframes pulse {
+  50% { box-shadow: 0 0 45px #087eaa, inset 0 0 35px #087eaa; }
+}
+#status { color: #6da9bb; margin: 20px; }
+#chat {
+  height: 260px;
+  overflow-y: auto;
+  padding: 15px;
+  border: 1px solid #16465b;
+  border-radius: 12px;
+  text-align: left;
+  background: #081521;
+}
+.message { margin: 12px 0; line-height: 1.6; }
+.user { color: #fff; }
+.jarvis { color: #53dfff; }
+.controls {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #23718b;
+  border-radius: 8px;
+  background: #0a1925;
+  color: white;
+  font-size: 16px;
+}
+button {
+  padding: 12px 16px;
+  border: 1px solid #36dfff;
+  border-radius: 8px;
+  background: #0b2635;
+  color: #8cecff;
+  font-size: 15px;
+}
+footer { color: #456a7c; margin: 25px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  J.A.R.V.I.S.
+  <small>PERSONAL AI SYSTEM</small>
+</header>
+
+<main>
+  <div class="core"><span>◉</span></div>
+  <div id="status">SYSTEM ONLINE · INTERFACE READY</div>
+
+  <div id="chat">
+    <div class="message jarvis">
+      JARVIS: 안녕하세요. 시스템 인터페이스가 준비되었습니다.
+    </div>
+  </div>
+
+  <div class="controls">
+    <input id="input" placeholder="자비스에게 말을 걸어보세요">
+    <button onclick="sendMessage()">전송</button>
+  </div>
+  <div class="controls">
+    <button onclick="speak()">음성 응답 시험</button>
+  </div>
+</main>
+
+<footer>J.A.R.V.I.S. · PERSONAL PROJECT</footer>
+
+<script>
+function sendMessage() {
+  const input = document.getElementById("input");
+  const chat = document.getElementById("chat");
+  const value = input.value.trim();
+  if (!value) return;
+
+  chat.innerHTML +=
+    '<div class="message user">YOU: ' + escapeHTML(value) + '</div>';
+
+  chat.innerHTML +=
+    '<div class="message jarvis">JARVIS: 대화 인터페이스 연결 확인. AI 두뇌는 다음 단계에서 연결합니다.</div>';
+
+  input.value = "";
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function escapeHTML(text) {
+  return text.replace(/[&<>"']/g, c => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;',
+    '"':'&quot;', "'":'&#39;'
+  }[c]));
+}
+
+function speak() {
+  if (!("speechSynthesis" in window)) {
+    alert("이 브라우저에서는 음성 출력을 지원하지 않습니다.");
+    return;
+  }
+  const speech = new SpeechSynthesisUtterance(
+    "안녕하세요. 자비스 음성 시스템 테스트입니다."
+  );
+  speech.lang = "ko-KR";
+  speechSynthesis.speak(speech);
+}
+</script>
+</body>
+</html>
+
