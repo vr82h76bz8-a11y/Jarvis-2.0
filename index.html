@@ -202,6 +202,38 @@ function addMessage(type, text) {
   return message;
 }
 
+// 음성 출력 함수
+function speak(text) {
+  if (!("speechSynthesis" in window)) {
+    status.textContent = "VOICE SYSTEM · NOT SUPPORTED";
+    return;
+  }
+
+  speechSynthesis.cancel();
+
+  const speech = new SpeechSynthesisUtterance(text);
+
+  speech.lang = "ko-KR";
+  speech.rate = 1;
+  speech.pitch = 1;
+  speech.volume = 1;
+
+  speech.onstart = () => {
+    status.textContent = "VOICE SYSTEM · SPEAKING";
+  };
+
+  speech.onend = () => {
+    status.textContent = "SYSTEM ONLINE · JARVIS CONNECTED";
+  };
+
+  speech.onerror = (event) => {
+    status.textContent = "VOICE ERROR · " + event.error;
+  };
+
+  speechSynthesis.speak(speech);
+}
+
+// AI 초기화
 async function startAI() {
   try {
     status.textContent = "AI MODEL LOADING...";
@@ -229,6 +261,7 @@ async function startAI() {
   }
 }
 
+// 메시지 전송 및 AI 응답
 async function sendMessage() {
   const value = input.value.trim();
 
@@ -271,6 +304,9 @@ async function sendMessage() {
       content: reply
     });
 
+    // 답변 생성 직후 자동 음성 출력
+    speak(reply);
+
   } catch (error) {
     loading.textContent = "JARVIS 오류: " + error.message;
     conversation.pop();
@@ -283,49 +319,24 @@ async function sendMessage() {
   chat.scrollTop = chat.scrollHeight;
 }
 
+// 전송 버튼
 send.addEventListener("click", sendMessage);
 
+// Enter 키
 input.addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     sendMessage();
   }
 });
 
-// 마지막 AI 답변 음성 출력
+// 마지막 답변 다시 듣기
 voice.addEventListener("click", () => {
-
-  if (!("speechSynthesis" in window)) {
-    status.textContent = "음성 출력을 지원하지 않는 브라우저입니다.";
-    return;
-  }
-
   if (!lastReply) {
     status.textContent = "먼저 JARVIS에게 질문해 주세요.";
     return;
   }
 
-  speechSynthesis.cancel();
-
-  const speech = new SpeechSynthesisUtterance(lastReply);
-
-  speech.lang = "ko-KR";
-  speech.rate = 1;
-  speech.pitch = 1;
-  speech.volume = 1;
-
-  speech.onstart = () => {
-    status.textContent = "VOICE SYSTEM · SPEAKING";
-  };
-
-  speech.onend = () => {
-    status.textContent = "SYSTEM ONLINE · JARVIS CONNECTED";
-  };
-
-  speech.onerror = (event) => {
-    status.textContent = "VOICE ERROR · " + event.error;
-  };
-
-  speechSynthesis.speak(speech);
+  speak(lastReply);
 });
 
 // 음성 중지
@@ -336,9 +347,11 @@ stopVoice.addEventListener("click", () => {
   }
 });
 
+// 시스템 시작
 startAI();
 
 </script>
 
 </body>
 </html>
+
