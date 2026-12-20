@@ -73,8 +73,7 @@ main {
   overflow-wrap: anywhere;
 }
 
-#timerPanel,
-#voicePanel {
+#timerPanel {
   border: 1px solid #23718b;
   background: #081521;
   border-radius: 12px;
@@ -82,8 +81,7 @@ main {
   margin: 18px 0;
 }
 
-#timerTitle,
-.panelTitle {
+#timerTitle {
   color: #6da9bb;
   font-size: 12px;
   letter-spacing: 3px;
@@ -113,36 +111,6 @@ main {
   flex: 1;
   padding: 10px 5px;
   font-size: 13px;
-}
-
-#voiceSelect {
-  width: 100%;
-  margin-top: 14px;
-  padding: 12px;
-  border: 1px solid #23718b;
-  border-radius: 8px;
-  background: #0a1925;
-  color: #b9f5ff;
-  font-size: 14px;
-}
-
-.voiceButtons {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.voiceButtons button {
-  flex: 1;
-  font-size: 13px;
-  padding: 10px 5px;
-}
-
-.voiceNote {
-  color: #548da3;
-  font-size: 11px;
-  margin-top: 12px;
-  line-height: 1.5;
 }
 
 #chat {
@@ -259,23 +227,6 @@ footer {
     </div>
   </section>
 
-  <section id="voicePanel">
-    <div class="panelTitle">VOICE CONFIGURATION</div>
-
-    <select id="voiceSelect">
-      <option value="">음성 목록 불러오는 중...</option>
-    </select>
-
-    <div class="voiceButtons">
-      <button id="refreshVoices">음성 목록 새로고침</button>
-      <button id="testVoice">음성 테스트</button>
-    </div>
-
-    <div class="voiceNote">
-      브라우저에서 지원하는 음성만 표시됩니다.
-    </div>
-  </section>
-
   <div id="chat">
     <div class="message jarvis">
       JARVIS: 안녕하세요. 시스템을 시작하고 있습니다.
@@ -327,10 +278,6 @@ const enableVoice = document.getElementById("enableVoice");
 const clearMemory = document.getElementById("clearMemory");
 const mic = document.getElementById("mic");
 
-const voiceSelect = document.getElementById("voiceSelect");
-const refreshVoices = document.getElementById("refreshVoices");
-const testVoice = document.getElementById("testVoice");
-
 const timerDisplay = document.getElementById("timerDisplay");
 const timerState = document.getElementById("timerState");
 const pauseTimer = document.getElementById("pauseTimer");
@@ -353,9 +300,6 @@ let timerPaused = false;
 let audioContext = null;
 
 const synth = window.speechSynthesis;
-
-let availableVoices = [];
-let selectedVoice = null;
 
 const SYSTEM_PROMPT = {
   role: "system",
@@ -405,112 +349,15 @@ function isWakePhrase(text) {
 }
 
 function getEnglishVoice() {
-  return availableVoices.find(item =>
+  const voices = synth.getVoices();
+
+  return voices.find(item =>
     item.lang.toLowerCase().startsWith("en")
   ) || null;
 }
 
 function respondToWakePhrase() {
   jarvisReply("Yes, sir?", getEnglishVoice());
-}
-
-// =================================
-// 음성 설정 시스템
-// =================================
-
-function loadVoices() {
-  availableVoices = synth.getVoices();
-
-  const previousVoiceURI =
-    localStorage.getItem("JARVIS_SELECTED_VOICE");
-
-  voiceSelect.innerHTML = "";
-
-  if (availableVoices.length === 0) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = "사용 가능한 음성이 없습니다.";
-
-    voiceSelect.appendChild(option);
-    selectedVoice = null;
-    return;
-  }
-
-  const sortedVoices = [...availableVoices].sort((a, b) => {
-    const aKorean = a.lang.toLowerCase().startsWith("ko");
-    const bKorean = b.lang.toLowerCase().startsWith("ko");
-
-    return Number(bKorean) - Number(aKorean);
-  });
-
-  sortedVoices.forEach((item) => {
-    const option = document.createElement("option");
-
-    option.value = item.voiceURI;
-    option.textContent =
-      item.name + " (" + item.lang + ")";
-
-    voiceSelect.appendChild(option);
-  });
-
-  let chosenVoice = sortedVoices.find(
-    item => item.voiceURI === previousVoiceURI
-  );
-
-  if (!chosenVoice) {
-    chosenVoice = sortedVoices.find(
-      item => item.lang.toLowerCase().startsWith("ko")
-    );
-  }
-
-  if (!chosenVoice) {
-    chosenVoice = sortedVoices[0];
-  }
-
-  selectedVoice = chosenVoice;
-  voiceSelect.value = chosenVoice.voiceURI;
-
-  status.textContent =
-    "VOICE LIST · " + availableVoices.length + " AVAILABLE";
-}
-
-function updateSelectedVoice() {
-  const selectedURI = voiceSelect.value;
-
-  selectedVoice = availableVoices.find(
-    item => item.voiceURI === selectedURI
-  ) || null;
-
-  if (selectedVoice) {
-    localStorage.setItem(
-      "JARVIS_SELECTED_VOICE",
-      selectedVoice.voiceURI
-    );
-
-    status.textContent =
-      "VOICE SELECTED · " + selectedVoice.name;
-  }
-}
-
-voiceSelect.addEventListener("change", updateSelectedVoice);
-
-refreshVoices.addEventListener("click", () => {
-  loadVoices();
-});
-
-testVoice.addEventListener("click", () => {
-  if (!voiceEnabled) {
-    status.textContent = "먼저 VOICE SYSTEM을 활성화하세요.";
-    return;
-  }
-
-  speak("안녕하세요. 저는 자비스입니다. 음성 시스템을 확인하고 있습니다.");
-});
-
-loadVoices();
-
-if (typeof synth.onvoiceschanged !== "undefined") {
-  synth.onvoiceschanged = loadVoices;
 }
 
 // =================================
@@ -548,8 +395,6 @@ enableVoice.addEventListener("click", async () => {
 
   voiceEnabled = true;
 
-  loadVoices();
-
   enableVoice.textContent = "VOICE SYSTEM · ACTIVE";
   enableVoice.disabled = true;
 
@@ -565,14 +410,11 @@ function speak(text, voiceOverride = null) {
 
   const speech = new SpeechSynthesisUtterance(text);
 
-  const voiceToUse = voiceOverride || selectedVoice;
-
-  speech.lang = voiceToUse
-    ? voiceToUse.lang
-    : "ko-KR";
-
-  if (voiceToUse) {
-    speech.voice = voiceToUse;
+  if (voiceOverride) {
+    speech.voice = voiceOverride;
+    speech.lang = voiceOverride.lang;
+  } else {
+    speech.lang = "ko-KR";
   }
 
   speech.rate = 1;
