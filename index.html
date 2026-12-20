@@ -1,5 +1,4 @@
 
-
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -158,7 +157,8 @@ footer {
   </div>
 
   <div class="controls">
-    <button id="voice">음성 응답 켜기</button>
+    <button id="voice">마지막 답변 듣기</button>
+    <button id="stopVoice">음성 중지</button>
   </div>
 
 </main>
@@ -177,9 +177,10 @@ const chat = document.getElementById("chat");
 const input = document.getElementById("input");
 const send = document.getElementById("send");
 const voice = document.getElementById("voice");
+const stopVoice = document.getElementById("stopVoice");
 
 let engine = null;
-let voiceEnabled = false;
+let lastReply = "";
 let busy = false;
 
 const conversation = [
@@ -213,7 +214,11 @@ async function startAI() {
     });
 
     status.textContent = "SYSTEM ONLINE · JARVIS CONNECTED";
-    addMessage("jarvis", "JARVIS: 시스템 연결 완료. 무엇을 도와드릴까요?");
+
+    addMessage(
+      "jarvis",
+      "JARVIS: 시스템 연결 완료. 무엇을 도와드릴까요?"
+    );
 
     input.disabled = false;
     send.disabled = false;
@@ -234,10 +239,12 @@ async function sendMessage() {
   input.disabled = true;
 
   addMessage("user", "YOU: " + value);
-
   input.value = "";
 
-  const loading = addMessage("jarvis", "JARVIS: 응답 생성 중...");
+  const loading = addMessage(
+    "jarvis",
+    "JARVIS: 응답 생성 중..."
+  );
 
   conversation.push({
     role: "user",
@@ -255,20 +262,14 @@ async function sendMessage() {
       result.choices[0].message.content ||
       "응답을 생성하지 못했습니다.";
 
+    lastReply = reply;
+
     loading.textContent = "JARVIS: " + reply;
 
     conversation.push({
       role: "assistant",
       content: reply
     });
-
-    if (voiceEnabled && "speechSynthesis" in window) {
-      speechSynthesis.cancel();
-
-      const speech = new SpeechSynthesisUtterance(reply);
-      speech.lang = "ko-KR";
-      speechSynthesis.speak(speech);
-    }
 
   } catch (error) {
     loading.textContent = "JARVIS 오류: " + error.message;
@@ -290,15 +291,48 @@ input.addEventListener("keydown", (event) => {
   }
 });
 
+// 마지막 AI 답변 음성 출력
 voice.addEventListener("click", () => {
-  voiceEnabled = !voiceEnabled;
 
-  voice.textContent = voiceEnabled
-    ? "음성 응답 끄기"
-    : "음성 응답 켜기";
+  if (!("speechSynthesis" in window)) {
+    status.textContent = "음성 출력을 지원하지 않는 브라우저입니다.";
+    return;
+  }
 
-  if (!voiceEnabled && "speechSynthesis" in window) {
+  if (!lastReply) {
+    status.textContent = "먼저 JARVIS에게 질문해 주세요.";
+    return;
+  }
+
+  speechSynthesis.cancel();
+
+  const speech = new SpeechSynthesisUtterance(lastReply);
+
+  speech.lang = "ko-KR";
+  speech.rate = 1;
+  speech.pitch = 1;
+  speech.volume = 1;
+
+  speech.onstart = () => {
+    status.textContent = "VOICE SYSTEM · SPEAKING";
+  };
+
+  speech.onend = () => {
+    status.textContent = "SYSTEM ONLINE · JARVIS CONNECTED";
+  };
+
+  speech.onerror = (event) => {
+    status.textContent = "VOICE ERROR · " + event.error;
+  };
+
+  speechSynthesis.speak(speech);
+});
+
+// 음성 중지
+stopVoice.addEventListener("click", () => {
+  if ("speechSynthesis" in window) {
     speechSynthesis.cancel();
+    status.textContent = "VOICE SYSTEM · STOPPED";
   }
 });
 
