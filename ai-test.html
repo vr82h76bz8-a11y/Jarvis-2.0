@@ -1,0 +1,59 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS - AI Test</title>
+<style>
+body {
+  background: #050b13;
+  color: #b9f5ff;
+  font-family: Arial, sans-serif;
+  text-align: center;
+  padding: 50px 20px;
+}
+h1 { color: #00d9ff; }
+#result {
+  margin-top: 30px;
+  padding: 20px;
+  border: 1px solid #00d9ff;
+  border-radius: 12px;
+  line-height: 1.8;
+}
+</style>
+</head>
+<body>
+<h1>J.A.R.V.I.S.</h1>
+<p>WEBGPU SYSTEM CHECK</p>
+<div id="result">검사 중...</div>
+
+<script>
+async function checkGPU() {
+  const result = document.getElementById("result");
+
+  if (!navigator.gpu) {
+    result.innerText =
+      "WebGPU를 사용할 수 없습니다.\n브라우저 또는 기기 호환성을 확인해야 합니다.";
+    return;
+  }
+
+  try {
+    const adapter = await navigator.gpu.requestAdapter();
+
+    if (!adapter) {
+      result.innerText = "GPU 어댑터를 찾지 못했습니다.";
+      return;
+    }
+
+    result.innerText =
+      "WEBGPU 지원 확인!\nGPU 어댑터 연결 성공.\n다음 단계로 진행할 수 있습니다.";
+  } catch (error) {
+    result.innerText = "검사 오류: " + error.message;
+  }
+}
+
+checkGPU();
+</script>
+</body>
+</html>
