@@ -4,56 +4,109 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JARVIS - AI Test</title>
+<title>JARVIS AI TEST</title>
 <style>
 body {
-  background: #050b13;
-  color: #b9f5ff;
-  font-family: Arial, sans-serif;
-  text-align: center;
-  padding: 50px 20px;
+  background:#050b13;
+  color:#b9f5ff;
+  font-family:Arial,sans-serif;
+  padding:25px;
+  text-align:center;
 }
-h1 { color: #00d9ff; }
-#result {
-  margin-top: 30px;
-  padding: 20px;
-  border: 1px solid #00d9ff;
-  border-radius: 12px;
-  line-height: 1.8;
+h1 { color:#00d9ff; }
+#status {
+  border:1px solid #00d9ff;
+  padding:15px;
+  margin:20px 0;
+  border-radius:12px;
+}
+input,button {
+  padding:13px;
+  margin:5px;
+  border-radius:8px;
+  border:1px solid #00d9ff;
+}
+input { width:65%; background:#101c29; color:white; }
+button { background:#00bcd4; color:#001018; }
+#answer {
+  white-space:pre-wrap;
+  text-align:left;
+  margin-top:20px;
 }
 </style>
 </head>
 <body>
+
 <h1>J.A.R.V.I.S.</h1>
-<p>WEBGPU SYSTEM CHECK</p>
-<div id="result">검사 중...</div>
+<p>LOCAL AI SYSTEM</p>
 
-<script>
-async function checkGPU() {
-  const result = document.getElementById("result");
+<div id="status">AI 엔진 준비 중...</div>
 
-  if (!navigator.gpu) {
-    result.innerText =
-      "WebGPU를 사용할 수 없습니다.\n브라우저 또는 기기 호환성을 확인해야 합니다.";
-    return;
-  }
+<input id="question" placeholder="JARVIS에게 질문하기">
+<button id="send" disabled>전송</button>
 
+<div id="answer"></div>
+
+<script type="module">
+import { CreateMLCEngine }
+from "https://esm.run/@mlc-ai/web-llm";
+
+const MODEL = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+const status = document.getElementById("status");
+const answer = document.getElementById("answer");
+const send = document.getElementById("send");
+
+let engine;
+
+async function startAI() {
   try {
-    const adapter = await navigator.gpu.requestAdapter();
+    status.textContent = "AI 모델 다운로드 및 초기화 중...";
 
-    if (!adapter) {
-      result.innerText = "GPU 어댑터를 찾지 못했습니다.";
-      return;
-    }
+    engine = await CreateMLCEngine(MODEL, {
+      initProgressCallback: (progress) => {
+        status.textContent =
+          progress.text || "AI 모델 불러오는 중...";
+      }
+    });
 
-    result.innerText =
-      "WEBGPU 지원 확인!\nGPU 어댑터 연결 성공.\n다음 단계로 진행할 수 있습니다.";
+    status.textContent = "JARVIS AI 연결 성공!";
+    send.disabled = false;
+
   } catch (error) {
-    result.innerText = "검사 오류: " + error.message;
+    status.textContent =
+      "초기화 실패: " + error.message;
   }
 }
 
-checkGPU();
+send.onclick = async () => {
+  const question =
+    document.getElementById("question").value.trim();
+
+  if (!question || !engine) return;
+
+  send.disabled = true;
+  answer.textContent = "JARVIS 응답 생성 중...";
+
+  try {
+    const result = await engine.chat.completions.create({
+      messages: [
+        { role: "system", content: "너는 JARVIS라는 AI 비서다. 한국어로 답변한다." },
+        { role: "user", content: question }
+      ]
+    });
+
+    answer.textContent =
+      result.choices[0].message.content;
+
+  } catch (error) {
+    answer.textContent = "오류: " + error.message;
+  }
+
+  send.disabled = false;
+};
+
+startAI();
 </script>
 </body>
 </html>
+
