@@ -55,6 +55,15 @@ button:disabled{opacity:.4;cursor:not-allowed}
 #clearMemory{border-color:#8b5260;color:#ffabb8;background:#291521}
 #mic.listening{background:#54202c;border-color:#ff7189;color:#ffd2da}
 footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:center}
+#voiceDiagnostics{margin-top:12px;border:1px solid var(--line);background:rgba(3,18,32,.85);padding:13px;text-align:left}
+#voiceDiagnostics h3{font-size:11px;letter-spacing:3px;color:var(--cyan);font-weight:400;margin:0 0 10px}
+#voiceDiagnosticInfo{font-size:11px;color:#75b5ca;line-height:1.7;margin-bottom:10px}
+#voiceList{display:flex;flex-direction:column;gap:8px;max-height:300px;overflow-y:auto}
+.voiceItem{border:1px solid rgba(65,210,255,.2);padding:9px;background:rgba(5,24,40,.65);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.voiceDetails{min-width:0;overflow-wrap:anywhere;font-size:11px;line-height:1.6;color:#a8dce9}
+.voiceDetails strong{color:#d1faff;font-weight:500}
+.voiceItem button{flex-shrink:0;padding:8px;font-size:10px}
+.voiceNote{font-size:10px;line-height:1.6;color:#579bb5;margin-top:10px}
 #labView{display:none;text-align:center}
 .labHeader{padding:15px 5px;border-bottom:1px solid var(--line);margin-bottom:18px}
 .labHeader h2{color:var(--cyan);font-size:21px;font-weight:400;letter-spacing:5px;text-shadow:0 0 12px var(--cyan);margin:5px 0 10px}
@@ -115,6 +124,18 @@ footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:cen
 <button id="send">전송</button>
 </div>
 <div class="controls"><button id="voice">마지막 답변 듣기</button><button id="stopVoice">음성 중지</button></div>
+
+<section id="voiceDiagnostics">
+<h3>VOICE DIAGNOSTICS · 음성 진단</h3>
+<div id="voiceDiagnosticInfo">음성 목록을 불러오는 중...</div>
+<button id="refreshVoices" style="width:100%">음성 목록 새로고침</button>
+<div id="voiceList"></div>
+<div class="voiceNote">
+각 음성의 테스트 버튼을 눌러 실제 목소리를 확인할 수 있습니다.
+테스트는 해당 음성만 일시적으로 사용하며, 자비스의 기본 음성 설정은 변경하지 않습니다.
+</div>
+</section>
+
 <button id="clearMemory">대화 기록 초기화</button>
 <button id="enterLab">◈ ENTER J.A.R.V.I.S. LAB</button>
 </div>
@@ -173,6 +194,7 @@ let voiceEnabled=false,recognition=null,isListening=false;
 let recognitionLanguage="ko-KR";
 let timerInterval=null,timerEndTime=0,remainingTime=0;
 let timerRunning=false,timerPaused=false,audioContext=null;
+let availableVoices=[];
 
 function detectLanguage(text){
 const korean=(text.match(/[가-힣ㄱ-ㅎㅏ-ㅣ]/g)||[]).length;
@@ -233,14 +255,90 @@ return words.slice(0,-1).every(word=>word==="hello");
 return false;
 }
 
-/*
- * 음성 선택 수정:
- * 특정 voice 객체를 강제로 지정하지 않는다.
- * iPad/Safari가 선택하는 기본 음성을 사용하고,
- * 발화 언어만 한국어 또는 영어로 지정한다.
- */
 function respondToWakePhrase(){
 jarvisReply("Yes, sir?");
+}
+
+/* VOICE DIAGNOSTICS */
+function loadVoiceList(){
+if(!synth){
+$("voiceDiagnosticInfo").textContent="이 브라우저는 음성 합성을 지원하지 않습니다.";
+return;
+}
+availableVoices=synth.getVoices()||[];
+const info=$("voiceDiagnosticInfo");
+const list=$("voiceList");
+list.innerHTML="";
+
+if(availableVoices.length===0){
+info.textContent="현재 음성 목록을 불러오지 못했습니다. 잠시 기다린 뒤 새로고침을 눌러 주세요.";
+return;
+}
+
+info.textContent="감지된 음성: "+availableVoices.length+"개 · 브라우저에서 제공한 음성 목록";
+
+availableVoices.forEach((v,index)=>{
+const item=document.createElement("div");
+item.className="voiceItem";
+
+const details=document.createElement("div");
+details.className="voiceDetails";
+
+const name=document.createElement("strong");
+name.textContent=v.name||"이름 없는 음성";
+
+const language=document.createElement("div");
+language.textContent="언어: "+(v.lang||"알 수 없음");
+
+const flags=document.createElement("div");
+flags.textContent=(v.default?"기본 음성":"일반 음성")+" · "+(v.localService?"기기 내 음성":"네트워크 음성");
+
+details.appendChild(name);
+details.appendChild(language);
+details.appendChild(flags);
+
+const test=document.createElement("button");
+test.textContent="테스트";
+test.addEventListener("click",()=>testVoice(index));
+
+item.appendChild(details);
+item.appendChild(test);
+list.appendChild(item);
+});
+}
+
+function testVoice(index){
+const selected=availableVoices[index];
+if(!selected)return;
+
+synth.cancel();
+
+const sample=selected.lang&&selected.lang.toLowerCase().startsWith("ko")
+?"안녕하세요. 저는 자비스입니다. 무엇을 도와드릴까요?"
+:"Good evening, sir. How may I assist you?";
+
+const utterance=new SpeechSynthesisUtterance(sample);
+utterance.voice=selected;
+utterance.lang=selected.lang||"en-GB";
+utterance.rate=1;
+utterance.pitch=1;
+utterance.volume=1;
+
+utterance.onstart=()=>status.textContent="VOICE TEST · "+selected.name;
+utterance.onend=()=>status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
+utterance.onerror=e=>status.textContent="VOICE TEST ERROR · "+e.error;
+
+synth.speak(utterance);
+}
+
+$("refreshVoices").addEventListener("click",()=>{
+loadVoiceList();
+});
+
+if(synth){
+synth.addEventListener?.("voiceschanged",loadVoiceList);
+setTimeout(loadVoiceList,500);
+setTimeout(loadVoiceList,1500);
 }
 
 enableVoice.addEventListener("click",async()=>{
@@ -264,6 +362,7 @@ voiceEnabled=true;
 enableVoice.textContent="VOICE SYSTEM · ACTIVE";
 enableVoice.disabled=true;
 status.textContent="VOICE SYSTEM · READY";
+loadVoiceList();
 });
 
 function speak(text){
@@ -271,8 +370,6 @@ if(!voiceEnabled||!text)return;
 synth.cancel();
 const speech=new SpeechSynthesisUtterance(text);
 const language=detectLanguage(text);
-
-/* voice를 직접 지정하지 않는 것이 핵심 */
 speech.lang=language==="en"?"en-US":"ko-KR";
 speech.rate=1;
 speech.pitch=1;
@@ -533,6 +630,7 @@ input.disabled=false;
 send.disabled=false;
 setupSpeechRecognition();
 updateSpeechLanguageButton();
+loadVoiceList();
 try{
 status.textContent="MEMORY SYSTEM INITIALIZING...";
 await openMemoryDB();
