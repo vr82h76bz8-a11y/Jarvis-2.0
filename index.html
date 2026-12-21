@@ -7,9 +7,7 @@
 <title>J.A.R.V.I.S.</title>
 
 <style>
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 :root {
   --cyan: #55eaff;
@@ -35,7 +33,6 @@ body {
   position: relative;
 }
 
-/* 배경 회로 패턴 */
 body::before {
   content: "";
   position: fixed;
@@ -110,7 +107,7 @@ main {
   position: relative;
 }
 
-/* CORE AREA */
+/* CORE */
 
 .coreArea {
   position: relative;
@@ -622,6 +619,39 @@ const SYSTEM_PROMPT = {
 const conversation = [SYSTEM_PROMPT];
 
 // =================================
+// 자기소개 설정
+// =================================
+
+const INTRO_RESPONSE =
+  "저는 J.A.R.V.I.S., Just A Rather Very Intelligent System입니다. " +
+  "마블의 J.A.R.V.I.S.에서 영감을 받아 지효님이 직접 개발하고 있는 개인 AI 비서입니다. " +
+  "아직 발전 중이지만, 언제든 명령을 기다리고 있습니다.";
+
+function handleIntroCommand(text) {
+  const normalized = text
+    .toLowerCase()
+    .replace(/[.,!?~·]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const introCommand =
+    /소개/.test(normalized) ||
+    /넌\s*누구야/.test(normalized) ||
+    /너는\s*누구야/.test(normalized) ||
+    /너\s*누구야/.test(normalized) ||
+    /너에\s*대해/.test(normalized) ||
+    /네\s*정체/.test(normalized) ||
+    /누가\s*(만들|개발)/.test(normalized);
+
+  if (!introCommand) {
+    return false;
+  }
+
+  jarvisReply(INTRO_RESPONSE);
+  return true;
+}
+
+// =================================
 // 공통 메시지
 // =================================
 
@@ -1103,6 +1133,11 @@ function setupSpeechRecognition() {
         respondToWakePhrase();
         status.textContent = "WAKE WORD · ACTIVATED";
 
+      } else if (handleIntroCommand(command)) {
+        input.value = "";
+        addMessage("user", "YOU: " + command);
+        status.textContent = "IDENTITY SYSTEM · INTRODUCTION";
+
       } else if (handleTimerCommand(command)) {
         input.value = "";
         status.textContent = "TIMER COMMAND · EXECUTED";
@@ -1361,6 +1396,13 @@ async function sendMessage() {
     input.value = "";
     respondToWakePhrase();
     status.textContent = "WAKE WORD · ACTIVATED";
+    return;
+  }
+
+  if (handleIntroCommand(value)) {
+    addMessage("user", "YOU: " + value);
+    input.value = "";
+    status.textContent = "IDENTITY SYSTEM · INTRODUCTION";
     return;
   }
 
