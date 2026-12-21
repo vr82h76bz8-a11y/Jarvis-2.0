@@ -195,6 +195,7 @@ let recognitionLanguage="ko-KR";
 let timerInterval=null,timerEndTime=0,remainingTime=0;
 let timerRunning=false,timerPaused=false,audioContext=null;
 let availableVoices=[];
+let voiceLoadPromise=null;
 
 function detectLanguage(text){
 const korean=(text.match(/[가-힣ㄱ-ㅎㅏ-ㅣ]/g)||[]).length;
@@ -259,13 +260,76 @@ function respondToWakePhrase(){
 jarvisReply("Yes, sir?");
 }
 
-/* VOICE DIAGNOSTICS */
+/* VOICE DIAGNOSTICS + DANIEL VOICE LOCK */
+
+function normalizeVoiceLanguage(lang){
+return String(lang||"").toLowerCase().replace(/_/g,"-");
+}
+
+function findDanielVoice(){
+if(!synth)return null;
+
+const voices=synth.getVoices()||[];
+
+return voices.find(v=>{
+const name=String(v.name||"").toLowerCase().trim();
+const lang=normalizeVoiceLanguage(v.lang);
+
+return name.includes("daniel") && lang.startsWith("en-gb");
+})||null;
+}
+
+function findKoreanVoice(){
+if(!synth)return null;
+
+const voices=synth.getVoices()||[];
+
+return voices.find(v=>{
+return normalizeVoiceLanguage(v.lang).startsWith("ko-kr")&&v.default;
+})||voices.find(v=>{
+return normalizeVoiceLanguage(v.lang).startsWith("ko");
+})||null;
+}
+
+function refreshAvailableVoices(){
+if(!synth)return [];
+availableVoices=synth.getVoices()||[];
+return availableVoices;
+}
+
+function updateVoiceDiagnosticInfo(){
+const info=$("voiceDiagnosticInfo");
+
+if(!synth){
+info.textContent="이 브라우저는 음성 합성을 지원하지 않습니다.";
+return;
+}
+
+const voices=refreshAvailableVoices();
+
+if(voices.length===0){
+info.textContent="음성 목록을 불러오는 중입니다. 잠시 기다린 뒤 새로고침을 눌러 주세요.";
+return;
+}
+
+const daniel=findDanielVoice();
+
+info.textContent=
+"감지된 음성: "+voices.length+"개 · "+
+(daniel
+?"DANIEL LOCK · Apple Daniel 감지됨 ("+daniel.lang+")"
+:"DANIEL LOCK · Apple Daniel을 찾을 수 없음")+
+" · 한국어 음성: "+(findKoreanVoice()?"감지됨":"미감지");
+}
+
 function loadVoiceList(){
 if(!synth){
 $("voiceDiagnosticInfo").textContent="이 브라우저는 음성 합성을 지원하지 않습니다.";
 return;
 }
-availableVoices=synth.getVoices()||[];
+
+availableVoices=refreshAvailableVoices();
+
 const info=$("voiceDiagnosticInfo");
 const list=$("voiceList");
 list.innerHTML="";
@@ -275,7 +339,13 @@ info.textContent="현재 음성 목록을 불러오지 못했습니다. 잠시 �
 return;
 }
 
-info.textContent="감지된 음성: "+availableVoices.length+"개 · 브라우저에서 제공한 음성 목록";
+const daniel=findDanielVoice();
+
+info.textContent=
+"감지된 음성: "+availableVoices.length+"개 · "+
+(daniel
+?"DANIEL LOCK · Apple Daniel 감지됨 ("+daniel.lang+")"
+:"DANIEL LOCK · Apple Daniel을 찾을 수 없음");
 
 availableVoices.forEach((v,index)=>{
 const item=document.createElement("div");
@@ -293,6 +363,10 @@ language.textContent="언어: "+(v.lang||"알 수 없음");
 const flags=document.createElement("div");
 flags.textContent=(v.default?"기본 음성":"일반 음성")+" · "+(v.localService?"기기 내 음성":"네트워크 음성");
 
+if(v===daniel){
+flags.textContent+=" · JARVIS ENGLISH VOICE";
+}
+
 details.appendChild(name);
 details.appendChild(language);
 details.appendChild(flags);
@@ -307,13 +381,50 @@ list.appendChild(item);
 });
 }
 
+function waitForVoices(timeout=3000){
+if(!synth)return Promise.resolve([]);
+
+const current=refreshAvailableVoices();
+if(current.length)return Promise.resolve(current);
+
+if(voiceLoadPromise)return voiceLoadPromise;
+
+voiceLoadPromise=new Promise(resolve=>{
+let finished=false;
+
+const finish=()=>{
+if(finished)return;
+finished=true;
+clearInterval(poll);
+clearTimeout(timer);
+synth.removeEventListener?.("voiceschanged",check);
+const result=refreshAvailableVoices();
+voiceLoadPromise=null;
+resolve(result);
+};
+
+const check=()=>{
+const voices=refreshAvailableVoices();
+if(voices.length)finish();
+};
+
+const poll=setInterval(check,200);
+const timer=setTimeout(finish,timeout);
+
+synth.addEventListener?.("voiceschanged",check);
+check();
+});
+
+return voiceLoadPromise;
+}
+
 function testVoice(index){
 const selected=availableVoices[index];
 if(!selected)return;
 
 synth.cancel();
 
-const sample=selected.lang&&selected.lang.toLowerCase().startsWith("ko")
+const sample=selected.lang&&normalizeVoiceLanguage(selected.lang).startsWith("ko")
 ?"안녕하세요. 저는 자비스입니다. 무엇을 도와드릴까요?"
 :"Good evening, sir. How may I assist you?";
 
@@ -331,7 +442,8 @@ utterance.onerror=e=>status.textContent="VOICE TEST ERROR · "+e.error;
 synth.speak(utterance);
 }
 
-$("refreshVoices").addEventListener("click",()=>{
+$("refreshVoices").addEventListener("click",async()=>{
+await waitForVoices(3000);
 loadVoiceList();
 });
 
@@ -339,6 +451,7 @@ if(synth){
 synth.addEventListener?.("voiceschanged",loadVoiceList);
 setTimeout(loadVoiceList,500);
 setTimeout(loadVoiceList,1500);
+setTimeout(loadVoiceList,3000);
 }
 
 enableVoice.addEventListener("click",async()=>{
@@ -346,11 +459,14 @@ if(!("speechSynthesis" in window)){
 status.textContent="VOICE SYSTEM · NOT SUPPORTED";
 return;
 }
+
 synth.cancel();
+
 const silent=new SpeechSynthesisUtterance(" ");
 silent.lang="ko-KR";
 silent.volume=0;
 synth.speak(silent);
+
 try{
 const AC=window.AudioContext||window.webkitAudioContext;
 if(AC){
@@ -358,25 +474,89 @@ audioContext=new AC();
 if(audioContext.state==="suspended")await audioContext.resume();
 }
 }catch(e){console.log(e);}
+
 voiceEnabled=true;
 enableVoice.textContent="VOICE SYSTEM · ACTIVE";
 enableVoice.disabled=true;
 status.textContent="VOICE SYSTEM · READY";
+
+await waitForVoices(3000);
 loadVoiceList();
 });
 
-function speak(text){
+/* MAIN SPEAK FUNCTION: DANIEL LOCK */
+
+async function speak(text){
 if(!voiceEnabled||!text)return;
+if(!synth)return;
+
 synth.cancel();
-const speech=new SpeechSynthesisUtterance(text);
+
 const language=detectLanguage(text);
-speech.lang=language==="en"?"en-US":"ko-KR";
+const speech=new SpeechSynthesisUtterance(text);
+
+speech.volume=1;
+
+if(language==="en"){
+status.textContent="VOICE SYSTEM · LOCATING DANIEL...";
+
+await waitForVoices(3000);
+
+const daniel=findDanielVoice();
+
+if(!daniel){
+status.textContent="VOICE ERROR · APPLE DANIEL NOT AVAILABLE";
+console.warn("J.A.R.V.I.S.: Apple Daniel (en-GB) is not available in the Safari voice list. No fallback voice will be used.");
+return;
+}
+
+speech.voice=daniel;
+speech.lang=daniel.lang;
+speech.rate=0.95;
+speech.pitch=1;
+
+speech.onstart=()=>{
+status.textContent="VOICE SYSTEM · DANIEL SPEAKING";
+};
+
+speech.onend=()=>{
+status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
+};
+
+speech.onerror=e=>{
+status.textContent="VOICE ERROR · "+e.error;
+};
+
+synth.speak(speech);
+return;
+}
+
+await waitForVoices(1500);
+
+const koreanVoice=findKoreanVoice();
+
+if(koreanVoice){
+speech.voice=koreanVoice;
+speech.lang=koreanVoice.lang;
+}else{
+speech.lang="ko-KR";
+}
+
 speech.rate=1;
 speech.pitch=1;
-speech.volume=1;
-speech.onstart=()=>status.textContent="VOICE SYSTEM · SPEAKING";
-speech.onend=()=>status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
-speech.onerror=e=>status.textContent="VOICE ERROR · "+e.error;
+
+speech.onstart=()=>{
+status.textContent="VOICE SYSTEM · SPEAKING KOREAN";
+};
+
+speech.onend=()=>{
+status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
+};
+
+speech.onerror=e=>{
+status.textContent="VOICE ERROR · "+e.error;
+};
+
 synth.speak(speech);
 }
 
