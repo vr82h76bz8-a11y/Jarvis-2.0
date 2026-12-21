@@ -50,7 +50,8 @@ button{padding:12px 16px;border:1px solid #36dfff;border-radius:2px;background:l
 button:active{background:#15506b;box-shadow:0 0 15px rgba(54,223,255,.4)}
 button:disabled{opacity:.4;cursor:not-allowed}
 .timerButtons button{flex:1}
-#enableVoice,#mic,#clearMemory,#enterLab{width:100%;margin-top:12px}
+#enableVoice,#mic,#speechLanguage,#clearMemory,#enterLab{width:100%;margin-top:12px}
+#speechLanguage{border-color:#397d99;color:#7bd9ee;background:rgba(5,25,42,.8)}
 #clearMemory{border-color:#8b5260;color:#ffabb8;background:#291521}
 #mic.listening{background:#54202c;border-color:#ff7189;color:#ffd2da}
 footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:center}
@@ -110,6 +111,7 @@ footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:cen
 <div id="chat"><div class="message jarvis">JARVIS: 안녕하세요. 시스템을 시작하고 있습니다.</div></div>
 <button id="enableVoice">VOICE SYSTEM 활성화</button>
 <button id="mic" disabled>🎙 마이크 준비 중...</button>
+<button id="speechLanguage">음성 인식 언어 · 한국어</button>
 <div class="controls">
 <input id="input" type="text" placeholder="자비스에게 말을 걸어보세요" autocomplete="off" autocorrect="off" spellcheck="false">
 <button id="send">전송</button>
@@ -167,17 +169,14 @@ const $=id=>document.getElementById(id);
 const status=$("status"),chat=$("chat"),input=$("input");
 const send=$("send"),voice=$("voice"),stopVoice=$("stopVoice");
 const enableVoice=$("enableVoice"),clearMemory=$("clearMemory"),mic=$("mic");
+const speechLanguageButton=$("speechLanguage");
 const timerDisplay=$("timerDisplay"),timerState=$("timerState");
 const synth=window.speechSynthesis;
 let engine=null,db=null,lastReply="",busy=false;
 let voiceEnabled=false,recognition=null,isListening=false;
+let recognitionLanguage="ko-KR";
 let timerInterval=null,timerEndTime=0,remainingTime=0;
 let timerRunning=false,timerPaused=false,audioContext=null;
-
-const SYSTEM_PROMPT={
-role:"system",
-content:"You are J.A.R.V.I.S., a personal AI assistant. Respond naturally in the same language the user uses. If the user speaks Korean, respond in Korean. If the user speaks English, respond in English. If the user mixes both languages, use the language that is dominant in the user's message. Be respectful, clear, practical, and concise. Use previous conversation context when relevant. Timer commands are handled by the system, so never falsely claim that you executed a timer command."
-};
 
 function detectLanguage(text){
 const korean=(text.match(/[가-힣ㄱ-ㅎㅏ-ㅣ]/g)||[]).length;
@@ -223,9 +222,25 @@ chat.scrollTop=chat.scrollHeight;
 return el;
 }
 
+function normalizeWakePhrase(text){
+return text.toLowerCase()
+.replace(/[.,!?~·]/g," ")
+.replace(/헬로/g," hello ")
+.replace(/자비스/g," jarvis ")
+.replace(/\s+/g," ")
+.trim();
+}
+
 function isWakePhrase(text){
-const n=text.toLowerCase().replace(/[.,!?~]/g," ").replace(/\s+/g," ").trim();
-return n==="안녕"||n==="안녕 자비스"||n==="hello"||n==="hello jarvis";
+const n=normalizeWakePhrase(text);
+if(n==="안녕"||n==="안녕 자비스")return true;
+const words=n.split(" ").filter(Boolean);
+if(words.length===0)return false;
+if(words.every(word=>word==="hello"))return true;
+if(words[words.length-1]==="jarvis"){
+return words.slice(0,-1).every(word=>word==="hello");
+}
+return false;
 }
 
 function getVoiceForLanguage(language){
@@ -399,33 +414,49 @@ $("pauseTimer").addEventListener("click",pauseTimerAction);
 $("resumeTimer").addEventListener("click",resumeTimerAction);
 $("cancelTimer").addEventListener("click",cancelTimerAction);
 
+function updateSpeechLanguageButton(){
+speechLanguageButton.textContent=recognitionLanguage==="ko-KR"
+?"음성 인식 언어 · 한국어"
+:"SPEECH RECOGNITION · ENGLISH";
+}
+
 function setupSpeechRecognition(){
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(!SR){
 recognition=null;
 mic.disabled=true;
 mic.textContent="🎙 이 브라우저는 음성 인식을 지원하지 않습니다.";
+speechLanguageButton.disabled=true;
 return;
 }
 try{
 recognition=new SR();
-recognition.lang="ko-KR";
+recognition.lang=recognitionLanguage;
 recognition.continuous=false;
 recognition.interimResults=true;
-recognition.maxAlternatives=1;
+recognition.maxAlternatives=3;
+
 recognition.onstart=()=>{
 isListening=true;
 mic.classList.add("listening");
 mic.textContent="🔴 듣는 중... 누르면 종료";
-status.textContent="VOICE INPUT · LISTENING";
+status.textContent=recognitionLanguage==="en-US"
+?"VOICE INPUT · LISTENING IN ENGLISH"
+:"VOICE INPUT · LISTENING IN KOREAN";
 };
+
 recognition.onresult=event=>{
 let finalText="",interim="";
 for(let i=event.resultIndex;i<event.results.length;i++){
-const t=event.results[i][0].transcript;
-if(event.results[i].isFinal)finalText+=t;
-else interim+=t;
+const result=event.results[i];
+let best=result[0];
+if(!result.isFinal){
+interim+=best.transcript;
+continue;
 }
+finalText+=best.transcript;
+}
+
 if(finalText.trim()){
 const command=finalText.trim();
 if(isWakePhrase(command)){
@@ -446,16 +477,20 @@ input.focus();
 status.textContent="인식 중: "+interim;
 }
 };
+
 recognition.onerror=e=>{
 status.textContent="VOICE INPUT ERROR · "+e.error;
 if(e.error==="not-allowed"||e.error==="service-not-allowed")status.textContent="마이크 권한을 허용해 주세요.";
+if(e.error==="language-not-supported")status.textContent="선택한 음성 언어를 지원하지 않습니다.";
 };
+
 recognition.onend=()=>{
 isListening=false;
 mic.classList.remove("listening");
 mic.textContent="🎙 마이크로 말하기";
 status.textContent=input.value.trim()?"VOICE INPUT · TEXT READY":"SYSTEM ONLINE · JARVIS CONNECTED";
 };
+
 mic.disabled=false;
 mic.textContent="🎙 마이크로 말하기";
 }catch(e){
@@ -464,11 +499,24 @@ mic.disabled=true;
 mic.textContent="🎙 음성 인식 초기화 실패";
 }
 }
+
+speechLanguageButton.addEventListener("click",()=>{
+if(isListening&&recognition)recognition.stop();
+recognitionLanguage=recognitionLanguage==="ko-KR"?"en-US":"ko-KR";
+updateSpeechLanguageButton();
+setupSpeechRecognition();
+status.textContent=recognitionLanguage==="en-US"
+?"SPEECH LANGUAGE · ENGLISH"
+:"음성 인식 언어 · 한국어";
+});
+
 mic.addEventListener("click",()=>{
 if(!recognition){status.textContent="VOICE INPUT · NOT SUPPORTED";return;}
 if(isListening){recognition.stop();return;}
-try{synth.cancel();recognition.start();}
-catch(e){status.textContent="MIC START ERROR";}
+try{
+synth.cancel();
+recognition.start();
+}catch(e){status.textContent="MIC START ERROR";}
 });
 
 function openMemoryDB(){
@@ -518,6 +566,7 @@ async function startAI(){
 input.disabled=false;
 send.disabled=false;
 setupSpeechRecognition();
+updateSpeechLanguageButton();
 try{
 status.textContent="MEMORY SYSTEM INITIALIZING...";
 await openMemoryDB();
