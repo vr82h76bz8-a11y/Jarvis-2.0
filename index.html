@@ -196,6 +196,7 @@ let timerInterval=null,timerEndTime=0,remainingTime=0;
 let timerRunning=false,timerPaused=false,audioContext=null;
 let availableVoices=[];
 let voiceLoadPromise=null;
+let timerLanguage="ko";
 
 function detectLanguage(text){
 const korean=(text.match(/[가-힣ㄱ-ㅎㅏ-ㅣ]/g)||[]).length;
@@ -268,22 +269,17 @@ return String(lang||"").toLowerCase().replace(/_/g,"-");
 
 function findDanielVoice(){
 if(!synth)return null;
-
 const voices=synth.getVoices()||[];
-
 return voices.find(v=>{
 const name=String(v.name||"").toLowerCase().trim();
 const lang=normalizeVoiceLanguage(v.lang);
-
 return name.includes("daniel") && lang.startsWith("en-gb");
 })||null;
 }
 
 function findKoreanVoice(){
 if(!synth)return null;
-
 const voices=synth.getVoices()||[];
-
 return voices.find(v=>{
 return normalizeVoiceLanguage(v.lang).startsWith("ko-kr")&&v.default;
 })||voices.find(v=>{
@@ -299,21 +295,16 @@ return availableVoices;
 
 function updateVoiceDiagnosticInfo(){
 const info=$("voiceDiagnosticInfo");
-
 if(!synth){
 info.textContent="이 브라우저는 음성 합성을 지원하지 않습니다.";
 return;
 }
-
 const voices=refreshAvailableVoices();
-
 if(voices.length===0){
 info.textContent="음성 목록을 불러오는 중입니다. 잠시 기다린 뒤 새로고침을 눌러 주세요.";
 return;
 }
-
 const daniel=findDanielVoice();
-
 info.textContent=
 "감지된 음성: "+voices.length+"개 · "+
 (daniel
@@ -327,54 +318,38 @@ if(!synth){
 $("voiceDiagnosticInfo").textContent="이 브라우저는 음성 합성을 지원하지 않습니다.";
 return;
 }
-
 availableVoices=refreshAvailableVoices();
-
 const info=$("voiceDiagnosticInfo");
 const list=$("voiceList");
 list.innerHTML="";
-
 if(availableVoices.length===0){
 info.textContent="현재 음성 목록을 불러오지 못했습니다. 잠시 기다린 뒤 새로고침을 눌러 주세요.";
 return;
 }
-
 const daniel=findDanielVoice();
-
 info.textContent=
 "감지된 음성: "+availableVoices.length+"개 · "+
 (daniel
 ?"DANIEL LOCK · Apple Daniel 감지됨 ("+daniel.lang+")"
 :"DANIEL LOCK · Apple Daniel을 찾을 수 없음");
-
 availableVoices.forEach((v,index)=>{
 const item=document.createElement("div");
 item.className="voiceItem";
-
 const details=document.createElement("div");
 details.className="voiceDetails";
-
 const name=document.createElement("strong");
 name.textContent=v.name||"이름 없는 음성";
-
 const language=document.createElement("div");
 language.textContent="언어: "+(v.lang||"알 수 없음");
-
 const flags=document.createElement("div");
 flags.textContent=(v.default?"기본 음성":"일반 음성")+" · "+(v.localService?"기기 내 음성":"네트워크 음성");
-
-if(v===daniel){
-flags.textContent+=" · JARVIS ENGLISH VOICE";
-}
-
+if(v===daniel)flags.textContent+=" · JARVIS ENGLISH VOICE";
 details.appendChild(name);
 details.appendChild(language);
 details.appendChild(flags);
-
 const test=document.createElement("button");
 test.textContent="테스트";
 test.addEventListener("click",()=>testVoice(index));
-
 item.appendChild(details);
 item.appendChild(test);
 list.appendChild(item);
@@ -383,15 +358,11 @@ list.appendChild(item);
 
 function waitForVoices(timeout=3000){
 if(!synth)return Promise.resolve([]);
-
 const current=refreshAvailableVoices();
 if(current.length)return Promise.resolve(current);
-
 if(voiceLoadPromise)return voiceLoadPromise;
-
 voiceLoadPromise=new Promise(resolve=>{
 let finished=false;
-
 const finish=()=>{
 if(finished)return;
 finished=true;
@@ -402,43 +373,34 @@ const result=refreshAvailableVoices();
 voiceLoadPromise=null;
 resolve(result);
 };
-
 const check=()=>{
 const voices=refreshAvailableVoices();
 if(voices.length)finish();
 };
-
 const poll=setInterval(check,200);
 const timer=setTimeout(finish,timeout);
-
 synth.addEventListener?.("voiceschanged",check);
 check();
 });
-
 return voiceLoadPromise;
 }
 
 function testVoice(index){
 const selected=availableVoices[index];
 if(!selected)return;
-
 synth.cancel();
-
 const sample=selected.lang&&normalizeVoiceLanguage(selected.lang).startsWith("ko")
 ?"안녕하세요. 저는 자비스입니다. 무엇을 도와드릴까요?"
 :"Good evening, sir. How may I assist you?";
-
 const utterance=new SpeechSynthesisUtterance(sample);
 utterance.voice=selected;
 utterance.lang=selected.lang||"en-GB";
 utterance.rate=1;
 utterance.pitch=1;
 utterance.volume=1;
-
 utterance.onstart=()=>status.textContent="VOICE TEST · "+selected.name;
 utterance.onend=()=>status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
 utterance.onerror=e=>status.textContent="VOICE TEST ERROR · "+e.error;
-
 synth.speak(utterance);
 }
 
@@ -459,14 +421,11 @@ if(!("speechSynthesis" in window)){
 status.textContent="VOICE SYSTEM · NOT SUPPORTED";
 return;
 }
-
 synth.cancel();
-
 const silent=new SpeechSynthesisUtterance(" ");
 silent.lang="ko-KR";
 silent.volume=0;
 synth.speak(silent);
-
 try{
 const AC=window.AudioContext||window.webkitAudioContext;
 if(AC){
@@ -474,12 +433,10 @@ audioContext=new AC();
 if(audioContext.state==="suspended")await audioContext.resume();
 }
 }catch(e){console.log(e);}
-
 voiceEnabled=true;
 enableVoice.textContent="VOICE SYSTEM · ACTIVE";
 enableVoice.disabled=true;
 status.textContent="VOICE SYSTEM · READY";
-
 await waitForVoices(3000);
 loadVoiceList();
 });
@@ -489,74 +446,44 @@ loadVoiceList();
 async function speak(text){
 if(!voiceEnabled||!text)return;
 if(!synth)return;
-
 synth.cancel();
-
 const language=detectLanguage(text);
 const speech=new SpeechSynthesisUtterance(text);
-
 speech.volume=1;
 
 if(language==="en"){
 status.textContent="VOICE SYSTEM · LOCATING DANIEL...";
-
 await waitForVoices(3000);
-
 const daniel=findDanielVoice();
-
 if(!daniel){
 status.textContent="VOICE ERROR · APPLE DANIEL NOT AVAILABLE";
 console.warn("J.A.R.V.I.S.: Apple Daniel (en-GB) is not available in the Safari voice list. No fallback voice will be used.");
 return;
 }
-
 speech.voice=daniel;
 speech.lang=daniel.lang;
 speech.rate=0.95;
 speech.pitch=1;
-
-speech.onstart=()=>{
-status.textContent="VOICE SYSTEM · DANIEL SPEAKING";
-};
-
-speech.onend=()=>{
-status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
-};
-
-speech.onerror=e=>{
-status.textContent="VOICE ERROR · "+e.error;
-};
-
+speech.onstart=()=>{status.textContent="VOICE SYSTEM · DANIEL SPEAKING";};
+speech.onend=()=>{status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";};
+speech.onerror=e=>{status.textContent="VOICE ERROR · "+e.error;};
 synth.speak(speech);
 return;
 }
 
 await waitForVoices(1500);
-
 const koreanVoice=findKoreanVoice();
-
 if(koreanVoice){
 speech.voice=koreanVoice;
 speech.lang=koreanVoice.lang;
 }else{
 speech.lang="ko-KR";
 }
-
 speech.rate=1;
 speech.pitch=1;
-
-speech.onstart=()=>{
-status.textContent="VOICE SYSTEM · SPEAKING KOREAN";
-};
-
-speech.onend=()=>{
-status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
-};
-
-speech.onerror=e=>{
-status.textContent="VOICE ERROR · "+e.error;
-};
-
+speech.onstart=()=>{status.textContent="VOICE SYSTEM · SPEAKING KOREAN";};
+speech.onend=()=>{status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";};
+speech.onerror=e=>{status.textContent="VOICE ERROR · "+e.error;};
 synth.speak(speech);
 }
 
@@ -569,48 +496,69 @@ function updateTimerDisplay(){timerDisplay.textContent=formatTime(remainingTime)
 function stopTimerInterval(){if(timerInterval!==null){clearInterval(timerInterval);timerInterval=null;}}
 function timerTick(){remainingTime=Math.max(0,timerEndTime-Date.now());updateTimerDisplay();if(remainingTime<=0)finishTimer();}
 
-function startTimer(seconds){
+function startTimer(seconds,language="ko"){
 if(!Number.isFinite(seconds)||seconds<=0)return;
-if(seconds>86400){jarvisReply("최대 24시간까지 설정할 수 있습니다.");return;}
+if(seconds>86400){
+jarvisReply(language==="en"?"The maximum timer duration is 24 hours.":"최대 24시간까지 설정할 수 있습니다.");
+return;
+}
 stopTimerInterval();
+timerLanguage=language;
 remainingTime=seconds*1000;
 timerEndTime=Date.now()+remainingTime;
 timerRunning=true;
 timerPaused=false;
-timerState.textContent="작동 중";
+timerState.textContent=language==="en"?"Running":"작동 중";
 updateTimerDisplay();
 timerInterval=setInterval(timerTick,250);
-jarvisReply(formatTime(remainingTime)+" 타이머를 시작했습니다.");
+jarvisReply(language==="en"
+?"Timer started for "+formatTime(remainingTime)+"."
+:formatTime(remainingTime)+" 타이머를 시작했습니다.");
 }
+
 function pauseTimerAction(){
-if(!timerRunning||timerPaused){jarvisReply("현재 일시정지할 타이머가 없습니다.");return;}
+if(!timerRunning||timerPaused){
+jarvisReply(timerLanguage==="en"?"There is no active timer to pause.":"현재 일시정지할 타이머가 없습니다.");
+return;
+}
 remainingTime=Math.max(0,timerEndTime-Date.now());
 stopTimerInterval();
 timerRunning=false;
 timerPaused=true;
-timerState.textContent="일시정지";
+timerState.textContent=timerLanguage==="en"?"Paused":"일시정지";
 updateTimerDisplay();
-jarvisReply("타이머를 일시정지했습니다. 남은 시간은 "+formatTime(remainingTime)+"입니다.");
+jarvisReply(timerLanguage==="en"
+?"Timer paused. "+formatTime(remainingTime)+" remaining."
+:"타이머를 일시정지했습니다. 남은 시간은 "+formatTime(remainingTime)+"입니다.");
 }
+
 function resumeTimerAction(){
-if(!timerPaused||remainingTime<=0){jarvisReply("재개할 타이머가 없습니다.");return;}
+if(!timerPaused||remainingTime<=0){
+jarvisReply(timerLanguage==="en"?"There is no paused timer to resume.":"재개할 타이머가 없습니다.");
+return;
+}
 timerEndTime=Date.now()+remainingTime;
 timerRunning=true;
 timerPaused=false;
-timerState.textContent="작동 중";
+timerState.textContent=timerLanguage==="en"?"Running":"작동 중";
 timerInterval=setInterval(timerTick,250);
-jarvisReply("타이머를 다시 시작합니다.");
+jarvisReply(timerLanguage==="en"?"Resuming the timer.":"타이머를 다시 시작합니다.");
 }
+
 function cancelTimerAction(){
-if(!timerRunning&&!timerPaused){jarvisReply("현재 실행 중인 타이머가 없습니다.");return;}
+if(!timerRunning&&!timerPaused){
+jarvisReply(timerLanguage==="en"?"There is no active timer to cancel.":"현재 실행 중인 타이머가 없습니다.");
+return;
+}
 stopTimerInterval();
 timerRunning=false;
 timerPaused=false;
 remainingTime=0;
 timerDisplay.textContent="00:00";
-timerState.textContent="취소됨";
-jarvisReply("타이머를 취소했습니다.");
+timerState.textContent=timerLanguage==="en"?"Cancelled":"취소됨";
+jarvisReply(timerLanguage==="en"?"Timer cancelled.":"타이머를 취소했습니다.");
 }
+
 function playAlarm(){
 if(!audioContext)return;
 try{
@@ -629,45 +577,127 @@ osc.stop(t+.28);
 });
 }catch(e){console.log(e);}
 }
+
 function finishTimer(){
 stopTimerInterval();
 timerRunning=false;
 timerPaused=false;
 remainingTime=0;
 timerDisplay.textContent="00:00";
-timerState.textContent="완료";
+timerState.textContent=timerLanguage==="en"?"Completed":"완료";
 playAlarm();
-addMessage("jarvis","JARVIS: 설정한 타이머가 종료되었습니다.");
-speak("설정한 타이머가 종료되었습니다.");
+const message=timerLanguage==="en"?"Your timer has finished.":"설정한 타이머가 종료되었습니다.";
+addMessage("jarvis","JARVIS: "+message);
+speak(message);
 }
+
+/* BILINGUAL DURATION PARSER */
+
 function extractDuration(text){
-const n=text.replace(/,/g,"").replace(/\s+/g," ").trim();
+const n=text.toLowerCase().replace(/,/g," ").replace(/\s+/g," ").trim();
 let total=0;
-const h=n.match(/(\d+(?:\.\d+)?)\s*시간/),m=n.match(/(\d+(?:\.\d+)?)\s*분/),s=n.match(/(\d+(?:\.\d+)?)\s*초/);
-if(h)total+=Number(h[1])*3600;
-if(m)total+=Number(m[1])*60;
-if(s)total+=Number(s[1]);
+
+const koreanPatterns=[
+{regex:/(\d+(?:\.\d+)?)\s*시간/g,multiplier:3600},
+{regex:/(\d+(?:\.\d+)?)\s*분/g,multiplier:60},
+{regex:/(\d+(?:\.\d+)?)\s*초/g,multiplier:1}
+];
+
+koreanPatterns.forEach(({regex,multiplier})=>{
+let match;
+while((match=regex.exec(n))!==null)total+=Number(match[1])*multiplier;
+});
+
+const englishPattern=/(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h|minutes?|mins?|min|seconds?|secs?|sec|s)\b/gi;
+let match;
+while((match=englishPattern.exec(n))!==null){
+const unit=match[2].toLowerCase();
+let multiplier=1;
+if(/^h/.test(unit))multiplier=3600;
+else if(/^m/.test(unit))multiplier=60;
+total+=Number(match[1])*multiplier;
+}
 return total;
 }
+
 function handleTimerCommand(text){
-const n=text.toLowerCase().replace(/[.,!?~]/g," ").replace(/\s+/g," ").trim();
-const has=/타이머|스톱워치|카운트다운/.test(n),duration=extractDuration(n),start=/시작|켜|실행|설정|맞춰|작동|돌려|해줘|걸어/.test(n);
-if(duration>0&&(has||start)){startTimer(duration);return true;}
-if(has&&/일시정지|잠깐 멈춰|멈춰|정지해/.test(n)){pauseTimerAction();return true;}
-if(has&&/재개|다시 시작|다시 켜|계속 진행/.test(n)){resumeTimerAction();return true;}
-if(has&&/취소|꺼|종료|중단/.test(n)){cancelTimerAction();return true;}
-if(has&&/남은 시간|얼마 남|몇 분 남|몇 초 남|시간 알려/.test(n)){
-if(!timerRunning&&!timerPaused)jarvisReply("현재 실행 중인 타이머가 없습니다.");
-else jarvisReply("남은 시간은 "+formatTime(timerRunning?Math.max(0,timerEndTime-Date.now()):remainingTime)+"입니다.");
+const n=text.toLowerCase()
+.replace(/[.,!?~]/g," ")
+.replace(/\s+/g," ")
+.trim();
+
+const language=detectLanguage(text);
+
+const koreanTimer=/타이머|스톱워치|카운트다운/.test(n);
+const englishTimer=/\btimer\b|\bstopwatch\b|\bcountdown\b/.test(n);
+const has=koreanTimer||englishTimer;
+
+const duration=extractDuration(n);
+
+const start=
+/시작|켜|실행|설정|맞춰|작동|돌려|해줘|걸어/.test(n)||
+/set|start|run|begin|activate|create/.test(n);
+
+const pause=
+/일시정지|잠깐 멈춰|멈춰|정지해/.test(n)||
+/pause|hold|stop temporarily/.test(n);
+
+const resume=
+/재개|다시 시작|다시 켜|계속 진행/.test(n)||
+/resume|continue|restart/.test(n);
+
+const cancel=
+/취소|꺼|종료|중단/.test(n)||
+/cancel|clear|delete|turn off/.test(n);
+
+const remaining=
+/남은 시간|얼마 남|몇 분 남|몇 초 남|시간 알려/.test(n)||
+/how much time|time remaining|time left|how long left/.test(n);
+
+if(duration>0&&(has||start)){
+startTimer(duration,language);
+return true;
+}
+
+if(has&&pause){
+timerLanguage=language;
+pauseTimerAction();
+return true;
+}
+
+if(has&&resume){
+timerLanguage=language;
+resumeTimerAction();
+return true;
+}
+
+if(has&&cancel){
+timerLanguage=language;
+cancelTimerAction();
+return true;
+}
+
+if(remaining&&(has||timerRunning||timerPaused)){
+timerLanguage=language;
+if(!timerRunning&&!timerPaused){
+jarvisReply(language==="en"?"There is no active timer.":"현재 실행 중인 타이머가 없습니다.");
+}else{
+const left=timerRunning?Math.max(0,timerEndTime-Date.now()):remainingTime;
+jarvisReply(language==="en"
+?"There are "+formatTime(left)+" remaining."
+:"남은 시간은 "+formatTime(left)+"입니다.");
+}
 return true;
 }
 return false;
 }
+
 function jarvisReply(message){
 addMessage("jarvis","JARVIS: "+message);
 lastReply=message;
 speak(message);
 }
+
 $("pauseTimer").addEventListener("click",pauseTimerAction);
 $("resumeTimer").addEventListener("click",resumeTimerAction);
 $("cancelTimer").addEventListener("click",cancelTimerAction);
@@ -715,6 +745,7 @@ respondToWakePhrase();
 input.value="";
 addMessage("user","YOU: "+command);
 }else if(handleTimerCommand(command)){
+addMessage("user","YOU: "+command);
 input.value="";
 }else{
 input.value=(input.value+" "+command).trim();
@@ -805,6 +836,7 @@ addMessage("jarvis","JARVIS: 기억 저장소가 초기화되었습니다.");
 status.textContent="MEMORY · CLEARED";
 }catch(e){status.textContent="MEMORY CLEAR FAILED";}
 });
+
 async function startAI(){
 input.disabled=false;
 send.disabled=false;
@@ -830,7 +862,9 @@ status.textContent="AI INITIALIZATION FAILED";
 addMessage("jarvis","JARVIS 오류: "+e.message);
 }
 }
+
 function getRecentConversation(language){return [getSystemPrompt(language),...conversation.slice(-40)];}
+
 async function sendMessage(){
 const value=input.value.trim();
 if(!value||busy)return;
