@@ -74,6 +74,23 @@ footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:cen
 #cameraVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:.55;display:none}
 #lab3d{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:auto}
 #lab3d canvas{display:block;width:100%;height:100%;touch-action:manipulation}
+#handCursor{
+position:absolute;left:0;top:0;width:28px;height:28px;
+border:2px solid #55eaff;border-radius:50%;
+box-shadow:0 0 10px #55eaff,0 0 25px rgba(85,234,255,.7);
+transform:translate(-50%,-50%);
+pointer-events:none;z-index:4;display:none;
+transition:background .15s,transform .15s;
+}
+#handCursor span{
+position:absolute;width:6px;height:6px;background:#fff;
+border-radius:50%;left:50%;top:50%;
+transform:translate(-50%,-50%);box-shadow:0 0 10px #fff;
+}
+#handCursor.pinching{
+background:rgba(85,234,255,.25);
+transform:translate(-50%,-50%) scale(.8);
+}
 #labStage::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:3;background:linear-gradient(rgba(85,234,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(85,234,255,.06) 1px,transparent 1px);background-size:30px 30px}
 #labPlaceholder{position:absolute;inset:0;display:grid;place-items:center;color:#579bb5;font-size:12px;letter-spacing:2px;z-index:1;padding:20px;pointer-events:none}
 #handStatus{color:#7bd9ee;font-size:11px;letter-spacing:1px;padding:12px 4px 4px;min-height:32px}
@@ -148,6 +165,7 @@ footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:cen
 <video id="cameraVideo" autoplay playsinline muted></video>
 <div id="labPlaceholder">HOLOGRAPHIC SYSTEM STANDBY<br><br>CREATE AN OBJECT TO BEGIN</div>
 <div id="lab3d"></div>
+<div id="handCursor"><span></span></div>
 </div>
 <div id="handStatus">HAND TRACKING · STANDBY</div>
 <div class="labButtons"><button id="startCamera">카메라 활성화</button><button id="stopCamera" disabled>카메라 종료</button></div>
@@ -163,14 +181,15 @@ footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:cen
 <div class="labPanel">
 <div class="labLabel">GESTURE CONTROL</div>
 <div class="labInfo">
-<strong>01 / OBJECT SELECTION</strong><br>
-화면의 도형을 터치하여 조작할 대상을 선택합니다.<br><br>
-<strong>02 / HAND MOVEMENT</strong><br>
-손을 움직이면 선택한 도형이 손의 위치를 따라 움직입니다.<br><br>
+<strong>01 / INDEX FINGER CURSOR</strong><br>
+검지를 움직이면 홀로그램 커서가 손끝을 따라갑니다.<br><br>
+<strong>02 / PINCH & DRAG</strong><br>
+엄지와 검지를 붙여 도형을 잡고 움직인 뒤 손가락을 떼면 놓습니다.<br><br>
 <strong>03 / CLOSED FIST</strong><br>
-주먹을 쥐면 도형의 이동과 회전이 일시정지합니다.<br><br>
+주먹을 쥐면 도형의 회전이 일시정지합니다.<br><br>
 <strong>04 / OPEN PALM</strong><br>
-손바닥을 펼치면 도형의 이동과 회전이 재개됩니다.
+손바닥을 펴면 도형의 회전이 재개됩니다.<br><br>
+터치로 도형을 선택하는 기존 조작도 계속 사용할 수 있습니다.
 </div>
 </div>
 <button id="exitLab">← EXIT LAB · 메인 화면으로</button>
@@ -926,28 +945,44 @@ status.textContent="VOICE SYSTEM · STOPPED";
 });
 
 /* HOLOGRAPHIC LAB V3 */
+
+/* HOLOGRAPHIC LAB V3 */
 const homeView=$("homeView"),labView=$("labView");
 const labStage=$("labStage"),lab3d=$("lab3d");
 const cameraVideo=$("cameraVideo"),labPlaceholder=$("labPlaceholder");
+const handCursor=$("handCursor");
+
 let THREE=null,scene=null,camera3D=null,renderer=null;
 let raycaster=null,pointer=null;
 let objects=[],selectedObject=null,nextObjectId=1;
 let cameraStream=null,handLandmarker=null;
 let trackingActive=false,trackingFrame=null,lastVideoTime=-1;
 let previousGesture="";
-let handTarget=null,handVisible=false;
 let movementPaused=false;
-const FOLLOW_SMOOTHING=.22;
+
+let cursorX=0,cursorY=0,cursorTargetX=0,cursorTargetY=0;
+let draggingObject=null,dragOffset=null,dragTarget=null,isPinching=false;
+
+const CURSOR_SMOOTHING=.35;
+const DRAG_SMOOTHING=.45;
+const PINCH_THRESHOLD=.055;
 
 function labMessage(text){$("handStatus").textContent=text;}
+
 $("enterLab").addEventListener("click",async()=>{
 homeView.style.display="none";
 labView.style.display="block";
 window.scrollTo(0,0);
 labMessage("3D INTERFACE · INITIALIZING...");
-try{await initialize3D();labMessage("HOLOGRAPHIC SYSTEM · READY");}
-catch(e){console.error(e);labMessage("3D INITIALIZATION FAILED · "+e.message);}
+try{
+await initialize3D();
+labMessage("HOLOGRAPHIC SYSTEM · READY");
+}catch(e){
+console.error(e);
+labMessage("3D INITIALIZATION FAILED · "+e.message);
+}
 });
+
 $("exitLab").addEventListener("click",async()=>{
 await stopHandTracking();
 labView.style.display="none";
@@ -957,35 +992,57 @@ window.scrollTo(0,0);
 
 async function initialize3D(){
 if(renderer)return;
+
 THREE=await import("https://esm.sh/three@0.170.0");
+
 scene=new THREE.Scene();
+
 const w=labStage.clientWidth,h=labStage.clientHeight;
-camera3D=new THREE.OrthographicCamera(-w/2,w/2,h/2,-h/2,.1,1000);
+
+camera3D=new THREE.OrthographicCamera(
+-w/2,w/2,h/2,-h/2,.1,1000
+);
 camera3D.position.z=500;
+
 renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
 renderer.setSize(w,h);
 renderer.setClearColor(0x000000,0);
 renderer.domElement.id="labCanvas";
+
 lab3d.appendChild(renderer.domElement);
+
 raycaster=new THREE.Raycaster();
 pointer=new THREE.Vector2();
+
 scene.add(new THREE.AmbientLight(0x8bdfff,1.8));
+
 const light=new THREE.PointLight(0x55eaff,3,800);
 light.position.set(0,0,200);
 scene.add(light);
+
 renderer.domElement.addEventListener("pointerdown",selectObjectAtPointer);
+
 window.addEventListener("resize",resizeLab3D);
+
 createShape("sphere");
 animate3D();
 }
+
 function resizeLab3D(){
 if(!renderer||!camera3D)return;
+
 const w=labStage.clientWidth,h=labStage.clientHeight;
-camera3D.left=-w/2;camera3D.right=w/2;camera3D.top=h/2;camera3D.bottom=-h/2;
+
+camera3D.left=-w/2;
+camera3D.right=w/2;
+camera3D.top=h/2;
+camera3D.bottom=-h/2;
+
 camera3D.updateProjectionMatrix();
 renderer.setSize(w,h);
 }
+
 function createGeometry(type){
 switch(type){
 case "cube":return new THREE.BoxGeometry(75,75,75);
@@ -994,231 +1051,614 @@ case "torus":return new THREE.TorusGeometry(43,13,12,64);
 default:return new THREE.SphereGeometry(43,36,36);
 }
 }
+
 function createShape(type){
 if(!renderer||!THREE)return;
+
 const colors=[0x39eaff,0x2caaff,0x83f5ff,0x36d5ff];
-const material=new THREE.MeshStandardMaterial({color:colors[(nextObjectId-1)%colors.length],emissive:0x087c9f,emissiveIntensity:1.2,metalness:.45,roughness:.25,wireframe:false});
+
+const material=new THREE.MeshStandardMaterial({
+color:colors[(nextObjectId-1)%colors.length],
+emissive:0x087c9f,
+emissiveIntensity:1.2,
+metalness:.45,
+roughness:.25,
+wireframe:false
+});
+
 const mesh=new THREE.Mesh(createGeometry(type),material);
+
 const index=objects.length;
-const positions=[[-85,35,0],[85,35,0],[-85,-55,0],[85,-55,0],[0,0,0],[0,90,0],[0,-90,0]];
+const positions=[
+[-85,35,0],[85,35,0],[-85,-55,0],
+[85,-55,0],[0,0,0],[0,90,0],[0,-90,0]
+];
+
 const pos=positions[index%positions.length];
 mesh.position.set(pos[0],pos[1],0);
-mesh.userData={id:nextObjectId++,type,rotating:true,baseSpeed:.008+Math.random()*.008};
+
+mesh.userData={
+id:nextObjectId++,
+type,
+rotating:true,
+baseSpeed:.008+Math.random()*.008
+};
+
 const edges=new THREE.EdgesGeometry(mesh.geometry);
-const line=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0x8af5ff,transparent:true,opacity:.5}));
+const line=new THREE.LineSegments(
+edges,
+new THREE.LineBasicMaterial({
+color:0x8af5ff,
+transparent:true,
+opacity:.5
+})
+);
+
 mesh.add(line);
 mesh.userData.edge=line;
+
 scene.add(mesh);
 objects.push(mesh);
+
 selectObject(mesh);
 labPlaceholder.style.display="none";
 updateObjectUI();
 }
+
 function selectObjectAtPointer(event){
 if(!renderer||!camera3D)return;
+
 const rect=renderer.domElement.getBoundingClientRect();
+
 pointer.x=((event.clientX-rect.left)/rect.width)*2-1;
 pointer.y=-((event.clientY-rect.top)/rect.height)*2+1;
+
 raycaster.setFromCamera(pointer,camera3D);
+
 const hits=raycaster.intersectObjects(objects,false);
-if(hits.length){selectObject(hits[0].object);labMessage("OBJECT SELECTED · HAND CONTROL READY");}
+
+if(hits.length){
+selectObject(hits[0].object);
+labMessage("OBJECT SELECTED · HAND CONTROL READY");
 }
+}
+
 function selectObject(mesh){
 selectedObject=mesh;
+
 objects.forEach(obj=>{
 obj.material.emissiveIntensity=obj===mesh?2.5:1.2;
 obj.scale.setScalar(obj===mesh?1.12:1);
 });
+
 updateObjectUI();
 }
+
 function updateObjectUI(){
-if(!selectedObject){$("selectedObject").textContent="SELECTED OBJECT · NONE";return;}
-const labels={sphere:"SPHERE",cube:"CUBE",pyramid:"PYRAMID",torus:"TORUS"};
-$("selectedObject").textContent="SELECTED · "+labels[selectedObject.userData.type]+" #"+selectedObject.userData.id+" · "+(movementPaused?"PAUSED":selectedObject.userData.rotating?"ACTIVE":"STOPPED");
+if(!selectedObject){
+$("selectedObject").textContent="SELECTED OBJECT · NONE";
+return;
 }
+
+const labels={
+sphere:"SPHERE",
+cube:"CUBE",
+pyramid:"PYRAMID",
+torus:"TORUS"
+};
+
+$("selectedObject").textContent=
+"SELECTED · "+labels[selectedObject.userData.type]+
+" #"+selectedObject.userData.id+
+" · "+(movementPaused?"PAUSED":
+selectedObject.userData.rotating?"ACTIVE":"STOPPED");
+}
+
+function releasePinch(){
+draggingObject=null;
+dragOffset=null;
+dragTarget=null;
+isPinching=false;
+
+if(handCursor)handCursor.classList.remove("pinching");
+}
+
 function deleteSelected(){
 if(!selectedObject)return;
+
 const target=selectedObject;
+
+if(draggingObject===target)releasePinch();
+
 scene.remove(target);
 target.geometry.dispose();
 target.material.dispose();
-if(target.userData.edge){target.userData.edge.geometry.dispose();target.userData.edge.material.dispose();}
+
+if(target.userData.edge){
+target.userData.edge.geometry.dispose();
+target.userData.edge.material.dispose();
+}
+
 objects=objects.filter(o=>o!==target);
+
 selectedObject=objects.length?objects[objects.length-1]:null;
-if(selectedObject)selectObject(selectedObject);else updateObjectUI();
+
+if(selectedObject)selectObject(selectedObject);
+else updateObjectUI();
+
 if(objects.length===0)labPlaceholder.style.display="grid";
 }
+
 function resetShapes(){
+releasePinch();
+
 [...objects].forEach(obj=>{
 scene.remove(obj);
 obj.geometry.dispose();
 obj.material.dispose();
-if(obj.userData.edge){obj.userData.edge.geometry.dispose();obj.userData.edge.material.dispose();}
+
+if(obj.userData.edge){
+obj.userData.edge.geometry.dispose();
+obj.userData.edge.material.dispose();
+}
 });
+
 objects=[];
 selectedObject=null;
 nextObjectId=1;
+
 labPlaceholder.style.display="grid";
 updateObjectUI();
+
 createShape("sphere");
 }
+
+function screenToWorld(x,y){
+if(!renderer||!camera3D||!raycaster||!pointer)return null;
+
+const rect=renderer.domElement.getBoundingClientRect();
+const stageRect=labStage.getBoundingClientRect();
+
+const screenX=stageRect.left+x;
+const screenY=stageRect.top+y;
+
+pointer.x=((screenX-rect.left)/rect.width)*2-1;
+pointer.y=-((screenY-rect.top)/rect.height)*2+1;
+
+raycaster.setFromCamera(pointer,camera3D);
+
+const plane=new THREE.Plane(
+new THREE.Vector3(0,0,1),0
+);
+
+const point=new THREE.Vector3();
+
+if(!raycaster.ray.intersectPlane(plane,point))return null;
+
+return point;
+}
+
+function updateHandCursor(landmarks){
+const rect=labStage.getBoundingClientRect();
+
+cursorTargetX=(1-landmarks[8].x)*rect.width;
+cursorTargetY=landmarks[8].y*rect.height;
+
+cursorX+=(cursorTargetX-cursorX)*CURSOR_SMOOTHING;
+cursorY+=(cursorTargetY-cursorY)*CURSOR_SMOOTHING;
+
+handCursor.style.display="block";
+handCursor.style.left=cursorX+"px";
+handCursor.style.top=cursorY+"px";
+}
+
+function beginPinchDrag(){
+if(movementPaused||draggingObject)return;
+
+const point=screenToWorld(cursorX,cursorY);
+
+if(!point)return;
+
+const rect=renderer.domElement.getBoundingClientRect();
+const stageRect=labStage.getBoundingClientRect();
+
+const screenX=stageRect.left+cursorX;
+const screenY=stageRect.top+cursorY;
+
+pointer.x=((screenX-rect.left)/rect.width)*2-1;
+pointer.y=-((screenY-rect.top)/rect.height)*2+1;
+
+raycaster.setFromCamera(pointer,camera3D);
+
+const hits=raycaster.intersectObjects(objects,false);
+
+if(!hits.length){
+labMessage("PINCH DETECTED · MOVE CURSOR OVER AN OBJECT");
+return;
+}
+
+const target=hits[0].object;
+
+selectObject(target);
+
+draggingObject=target;
+
+dragOffset=new THREE.Vector3(
+target.position.x-point.x,
+target.position.y-point.y,
+target.position.z-point.z
+);
+
+dragTarget=target.position.clone();
+
+isPinching=true;
+
+handCursor.classList.add("pinching");
+
+labMessage("OBJECT GRABBED · MOVE YOUR HAND");
+}
+
+function updatePinchDrag(){
+if(!draggingObject||!dragOffset||movementPaused)return;
+
+const point=screenToWorld(cursorX,cursorY);
+
+if(!point)return;
+
+dragTarget=new THREE.Vector3(
+point.x+dragOffset.x,
+point.y+dragOffset.y,
+point.z+dragOffset.z
+);
+}
+
+function classifyGesture(landmarks){
+const fingerPairs=[
+[8,6],[12,10],[16,14],[20,18]
+];
+
+let extended=0;
+
+for(const [tip,pip] of fingerPairs){
+if(landmarks[tip].y<landmarks[pip].y-.015)extended++;
+}
+
+if(extended>=4)return "OPEN_PALM";
+
+const indexExtended=
+landmarks[8].y<landmarks[6].y-.015;
+
+const pinchDistance=Math.hypot(
+landmarks[4].x-landmarks[8].x,
+landmarks[4].y-landmarks[8].y
+);
+
+if(pinchDistance<PINCH_THRESHOLD&&(indexExtended||extended>=1)){
+return "PINCH";
+}
+
+if(extended<=1)return "FIST";
+
+return "OTHER";
+}
+
+function applyGesture(gesture){
+if(gesture===previousGesture)return;
+
+previousGesture=gesture;
+
+if(gesture==="FIST"){
+movementPaused=true;
+releasePinch();
+
+if(selectedObject){
+selectedObject.userData.rotating=false;
+}
+
+updateObjectUI();
+labMessage("CLOSED FIST · ROTATION PAUSED");
+
+}else if(gesture==="OPEN_PALM"){
+movementPaused=false;
+
+if(selectedObject){
+selectedObject.userData.rotating=true;
+}
+
+updateObjectUI();
+labMessage("OPEN PALM · ROTATION RESUMED");
+
+}else if(gesture==="PINCH"){
+if(!movementPaused){
+labMessage("PINCH · GRAB AN OBJECT");
+}
+
+}else if(gesture==="OTHER"){
+labMessage(
+movementPaused
+?"OBJECT PAUSED · OPEN YOUR PALM TO RESUME"
+:"HAND TRACKING · READY"
+);
+}
+}
+
 function animate3D(){
 requestAnimationFrame(animate3D);
+
 if(!renderer||!scene||!camera3D)return;
+
+if(!movementPaused){
 objects.forEach(obj=>{
-if(obj.userData.rotating&&!movementPaused||obj!==selectedObject&&obj.userData.rotating){
+if(obj.userData.rotating){
 obj.rotation.x+=obj.userData.baseSpeed;
 obj.rotation.y+=obj.userData.baseSpeed*1.3;
 }
 });
-if(selectedObject&&handTarget&&handVisible&&!movementPaused){
-selectedObject.position.x+=(handTarget.x-selectedObject.position.x)*FOLLOW_SMOOTHING;
-selectedObject.position.y+=(handTarget.y-selectedObject.position.y)*FOLLOW_SMOOTHING;
 }
+
+if(draggingObject&&dragTarget&&!movementPaused){
+draggingObject.position.x+=
+(dragTarget.x-draggingObject.position.x)*DRAG_SMOOTHING;
+
+draggingObject.position.y+=
+(dragTarget.y-draggingObject.position.y)*DRAG_SMOOTHING;
+}
+
 renderer.render(scene,camera3D);
 }
+
 document.querySelectorAll("[data-shape]").forEach(button=>{
 button.addEventListener("click",()=>{
 createShape(button.dataset.shape);
 labMessage("OBJECT CREATED · "+button.dataset.shape.toUpperCase());
 });
 });
+
 $("deleteShape").addEventListener("click",()=>{
-if(!selectedObject){labMessage("NO OBJECT SELECTED");return;}
+if(!selectedObject){
+labMessage("NO OBJECT SELECTED");
+return;
+}
+
 deleteSelected();
 labMessage("OBJECT DELETED");
 });
+
 $("resetShapes").addEventListener("click",()=>{
 resetShapes();
 labMessage("HOLOGRAPHIC SPACE RESET");
 });
 
 /* HAND TRACKING */
+
 async function initializeHandLandmarker(){
 const vision=await import("https://esm.sh/@mediapipe/tasks-vision@0.10.14");
-const fileset=await vision.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
-const modelURL="https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+const fileset=await vision.FilesetResolver.forVisionTasks(
+"https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+);
+
+const modelURL=
+"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
 try{
-handLandmarker=await vision.HandLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetPath:modelURL,delegate:"GPU"},runningMode:"VIDEO",numHands:1});
+handLandmarker=await vision.HandLandmarker.createFromOptions(
+fileset,
+{
+baseOptions:{
+modelAssetPath:modelURL,
+delegate:"GPU"
+},
+runningMode:"VIDEO",
+numHands:1
+}
+);
+
 }catch(gpuError){
 console.warn("GPU delegate unavailable; trying CPU",gpuError);
-handLandmarker=await vision.HandLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetPath:modelURL,delegate:"CPU"},runningMode:"VIDEO",numHands:1});
+
+handLandmarker=await vision.HandLandmarker.createFromOptions(
+fileset,
+{
+baseOptions:{
+modelAssetPath:modelURL,
+delegate:"CPU"
+},
+runningMode:"VIDEO",
+numHands:1
+}
+);
 }
 }
+
 async function startHandTracking(){
 if(trackingActive)return;
-if(!navigator.mediaDevices?.getUserMedia){labMessage("CAMERA NOT SUPPORTED");return;}
+
+if(!navigator.mediaDevices?.getUserMedia){
+labMessage("CAMERA NOT SUPPORTED");
+return;
+}
+
 $("startCamera").disabled=true;
+
 labMessage("CAMERA SYSTEM · INITIALIZING...");
+
 try{
-cameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:"user",width:{ideal:640},height:{ideal:480}}});
+cameraStream=await navigator.mediaDevices.getUserMedia({
+audio:false,
+video:{
+facingMode:"user",
+width:{ideal:640},
+height:{ideal:480}
+}
+});
+
 cameraVideo.srcObject=cameraStream;
 cameraVideo.style.display="block";
+
 await cameraVideo.play();
+
 labPlaceholder.style.display=objects.length?"none":"grid";
+
 labMessage("HAND TRACKING MODEL · LOADING...");
+
 await initializeHandLandmarker();
+
 trackingActive=true;
 lastVideoTime=-1;
 previousGesture="";
-handVisible=false;
+
+cursorX=0;
+cursorY=0;
+cursorTargetX=0;
+cursorTargetY=0;
+
+handCursor.style.display="none";
+
+releasePinch();
+
 movementPaused=false;
-if(selectedObject)selectedObject.userData.rotating=true;
+
+if(selectedObject){
+selectedObject.userData.rotating=true;
+}
+
+updateObjectUI();
+
 $("stopCamera").disabled=false;
-labMessage("HAND TRACKING · ACTIVE · MOVE YOUR HAND");
+
+labMessage("HAND TRACKING · ACTIVE · SHOW YOUR HAND");
+
 trackingLoop();
+
 }catch(error){
 console.error(error);
+
 await stopHandTracking();
+
 $("startCamera").disabled=false;
-if(error.name==="NotAllowedError")labMessage("CAMERA ACCESS DENIED · 카메라 권한을 허용해 주세요.");
-else if(error.name==="NotFoundError")labMessage("CAMERA NOT FOUND");
-else labMessage("SYSTEM ERROR · "+error.message);
+
+if(error.name==="NotAllowedError"){
+labMessage("CAMERA ACCESS DENIED · 카메라 권한을 허용해 주세요.");
+}else if(error.name==="NotFoundError"){
+labMessage("CAMERA NOT FOUND");
+}else{
+labMessage("SYSTEM ERROR · "+error.message);
 }
 }
-function classifyGesture(landmarks){
-const fingerPairs=[[8,6],[12,10],[16,14],[20,18]];
-let extended=0;
-for(const [tip,pip] of fingerPairs){if(landmarks[tip].y<landmarks[pip].y-.015)extended++;}
-if(extended>=4)return "OPEN_PALM";
-if(extended<=1)return "FIST";
-return "OTHER";
 }
-function updateHandTarget(landmarks){
-if(!selectedObject||movementPaused)return;
-const rect=labStage.getBoundingClientRect();
-const w=rect.width,h=rect.height;
-const palmPoints=[landmarks[0],landmarks[5],landmarks[9],landmarks[13],landmarks[17]];
-let x=0,y=0;
-palmPoints.forEach(p=>{x+=p.x;y+=p.y;});
-x/=palmPoints.length;y/=palmPoints.length;
-const mirroredX=1-x;
-const margin=55;
-const usableW=Math.max(1,w-margin*2);
-const usableH=Math.max(1,h-margin*2);
-const screenX=margin+mirroredX*usableW;
-const screenY=margin+y*usableH;
-handTarget={x:screenX-w/2,y:h/2-screenY};
-}
-function applyGesture(gesture){
-if(gesture===previousGesture)return;
-previousGesture=gesture;
-if(!selectedObject){labMessage("HAND DETECTED · TOUCH AN OBJECT FIRST");return;}
-if(gesture==="FIST"){
-movementPaused=true;
-selectedObject.userData.rotating=false;
-updateObjectUI();
-labMessage("CLOSED FIST · OBJECT PAUSED");
-}else if(gesture==="OPEN_PALM"){
-movementPaused=false;
-selectedObject.userData.rotating=true;
-updateObjectUI();
-labMessage("OPEN PALM · OBJECT FOLLOWING YOUR HAND");
-}else if(gesture==="OTHER"){
-labMessage(movementPaused?"OBJECT PAUSED · OPEN YOUR PALM TO RESUME":"HAND TRACKING · MOVE YOUR HAND");
-}
-}
+
 function trackingLoop(){
 if(!trackingActive)return;
+
 trackingFrame=requestAnimationFrame(trackingLoop);
+
 if(!handLandmarker||cameraVideo.readyState<2)return;
+
 if(cameraVideo.currentTime===lastVideoTime)return;
+
 lastVideoTime=cameraVideo.currentTime;
+
 try{
-const results=handLandmarker.detectForVideo(cameraVideo,performance.now());
+const results=handLandmarker.detectForVideo(
+cameraVideo,
+performance.now()
+);
+
 if(results.landmarks?.length){
+
 const landmarks=results.landmarks[0];
-handVisible=true;
+
+updateHandCursor(landmarks);
+
 const gesture=classifyGesture(landmarks);
+
+if(gesture!=="PINCH"&&isPinching){
+releasePinch();
+labMessage("OBJECT RELEASED");
+}
+
 applyGesture(gesture);
-if(gesture!=="FIST"&&!movementPaused)updateHandTarget(landmarks);
+
+if(gesture==="PINCH"){
+if(!isPinching&&!movementPaused){
+beginPinchDrag();
+}
+
+if(isPinching){
+updatePinchDrag();
+}
+}
+
 }else{
-handVisible=false;
-handTarget=null;
+
+handCursor.style.display="none";
+
+if(isPinching){
+releasePinch();
+}
+
 previousGesture="";
 labMessage("SEARCHING FOR HAND...");
 }
-}catch(error){console.error("Tracking error:",error);}
+
+}catch(error){
+console.error("Tracking error:",error);
 }
+}
+
 async function stopHandTracking(){
 trackingActive=false;
-if(trackingFrame!==null){cancelAnimationFrame(trackingFrame);trackingFrame=null;}
-if(cameraStream){cameraStream.getTracks().forEach(track=>track.stop());cameraStream=null;}
+
+if(trackingFrame!==null){
+cancelAnimationFrame(trackingFrame);
+trackingFrame=null;
+}
+
+if(cameraStream){
+cameraStream.getTracks().forEach(track=>track.stop());
+cameraStream=null;
+}
+
 cameraVideo.pause();
 cameraVideo.srcObject=null;
 cameraVideo.style.display="none";
-if(handLandmarker){try{handLandmarker.close();}catch(e){console.log(e);}handLandmarker=null;}
+
+handCursor.style.display="none";
+
+if(handLandmarker){
+try{
+handLandmarker.close();
+}catch(e){
+console.log(e);
+}
+handLandmarker=null;
+}
+
+releasePinch();
+
 previousGesture="";
-handVisible=false;
-handTarget=null;
 movementPaused=false;
+
+if(selectedObject){
+selectedObject.userData.rotating=true;
+}
+
+updateObjectUI();
+
 $("startCamera").disabled=false;
 $("stopCamera").disabled=true;
+
 labMessage("HAND TRACKING · STANDBY");
 }
+
 $("startCamera").addEventListener("click",startHandTracking);
 $("stopCamera").addEventListener("click",stopHandTracking);
-window.addEventListener("pagehide",()=>{stopHandTracking();});
+
+window.addEventListener("pagehide",()=>{
+stopHandTracking();
+});
+
 startAI();
 </script>
 </body>
