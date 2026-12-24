@@ -74,39 +74,6 @@ footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:cen
 #cameraVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:.55;display:none}
 #lab3d{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:auto}
 #lab3d canvas{display:block;width:100%;height:100%;touch-action:manipulation}
-
-/* HOLOGRAPHIC HAND CURSOR */
-#handCursor{
-position:absolute;
-left:0;
-top:0;
-width:28px;
-height:28px;
-border:2px solid #55eaff;
-border-radius:50%;
-box-shadow:0 0 10px #55eaff,0 0 25px rgba(85,234,255,.7);
-transform:translate(-50%,-50%);
-pointer-events:none;
-z-index:4;
-display:none;
-transition:background .15s,transform .15s;
-}
-#handCursor span{
-position:absolute;
-width:6px;
-height:6px;
-background:#fff;
-border-radius:50%;
-left:50%;
-top:50%;
-transform:translate(-50%,-50%);
-box-shadow:0 0 10px #fff;
-}
-#handCursor.pinching{
-background:rgba(85,234,255,.25);
-transform:translate(-50%,-50%) scale(.8);
-}
-
 #labStage::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:3;background:linear-gradient(rgba(85,234,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(85,234,255,.06) 1px,transparent 1px);background-size:30px 30px}
 #labPlaceholder{position:absolute;inset:0;display:grid;place-items:center;color:#579bb5;font-size:12px;letter-spacing:2px;z-index:1;padding:20px;pointer-events:none}
 #handStatus{color:#7bd9ee;font-size:11px;letter-spacing:1px;padding:12px 4px 4px;min-height:32px}
@@ -181,7 +148,6 @@ transform:translate(-50%,-50%) scale(.8);
 <video id="cameraVideo" autoplay playsinline muted></video>
 <div id="labPlaceholder">HOLOGRAPHIC SYSTEM STANDBY<br><br>CREATE AN OBJECT TO BEGIN</div>
 <div id="lab3d"></div>
-<div id="handCursor"><span></span></div>
 </div>
 <div id="handStatus">HAND TRACKING · STANDBY</div>
 <div class="labButtons"><button id="startCamera">카메라 활성화</button><button id="stopCamera" disabled>카메라 종료</button></div>
@@ -197,15 +163,14 @@ transform:translate(-50%,-50%) scale(.8);
 <div class="labPanel">
 <div class="labLabel">GESTURE CONTROL</div>
 <div class="labInfo">
-<strong>01 / INDEX FINGER CURSOR</strong><br>
-검지 끝을 움직이면 홀로그램 커서가 손끝을 따라 움직입니다.<br><br>
-<strong>02 / PINCH &amp; DRAG</strong><br>
-엄지와 검지를 붙여 도형을 잡고 손을 움직이세요. 손가락을 떼면 도형이 놓입니다.<br><br>
+<strong>01 / OBJECT SELECTION</strong><br>
+화면의 도형을 터치하여 조작할 대상을 선택합니다.<br><br>
+<strong>02 / HAND MOVEMENT</strong><br>
+손을 움직이면 선택한 도형이 손의 위치를 따라 움직입니다.<br><br>
 <strong>03 / CLOSED FIST</strong><br>
-주먹을 쥐면 도형의 회전이 일시정지합니다.<br><br>
+주먹을 쥐면 도형의 이동과 회전이 일시정지합니다.<br><br>
 <strong>04 / OPEN PALM</strong><br>
-손바닥을 펼치면 도형의 회전이 재개됩니다.<br><br>
-터치로 도형을 선택하는 기존 조작도 계속 사용할 수 있습니다.
+손바닥을 펼치면 도형의 이동과 회전이 재개됩니다.
 </div>
 </div>
 <button id="exitLab">← EXIT LAB · 메인 화면으로</button>
@@ -214,7 +179,6 @@ transform:translate(-50%,-50%) scale(.8);
 <footer>STARK INDUSTRIES · J.A.R.V.I.S. PERSONAL SYSTEM</footer>
 
 <script type="module">
-
 import {CreateMLCEngine} from "https://esm.run/@mlc-ai/web-llm";
 
 const MODEL="Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
@@ -962,762 +926,300 @@ status.textContent="VOICE SYSTEM · STOPPED";
 });
 
 /* HOLOGRAPHIC LAB V3 */
-  /* HOLOGRAPHIC LAB V3 */
-
+const homeView=$("homeView"),labView=$("labView");
+const labStage=$("labStage"),lab3d=$("lab3d");
+const cameraVideo=$("cameraVideo"),labPlaceholder=$("labPlaceholder");
 let THREE=null,scene=null,camera3D=null,renderer=null;
 let raycaster=null,pointer=null;
 let objects=[],selectedObject=null,nextObjectId=1;
-
 let cameraStream=null,handLandmarker=null;
 let trackingActive=false,trackingFrame=null,lastVideoTime=-1;
 let previousGesture="";
+let handTarget=null,handVisible=false;
 let movementPaused=false;
+const FOLLOW_SMOOTHING=.22;
 
-const handCursor=$("handCursor");
-const cameraVideo=$("cameraVideo");
-const labStage=$("labStage");
-const lab3d=$("lab3d");
-
-let cursorX=0,cursorY=0;
-let cursorTargetX=0,cursorTargetY=0;
-let draggingObject=null,dragOffset=null,dragTarget=null;
-let isPinching=false;
-
-const CURSOR_SMOOTHING=.35;
-const DRAG_SMOOTHING=.45;
-const PINCH_THRESHOLD=.055;
-
-function labMessage(message){
-const el=$("labStatus")||$("labMessage");
-if(el)el.textContent=message;
-}
-
-function updateLabButtons(){
-const start=$("startTracking");
-const stop=$("stopTracking");
-if(start)start.disabled=trackingActive;
-if(stop)stop.disabled=!trackingActive;
-}
-
-function updateSelectedObjectInfo(){
-const info=$("selectedObjectInfo")||$("objectInfo");
-if(!info)return;
-
-if(!selectedObject){
-info.textContent="선택된 오브젝트 없음";
-return;
-}
-
-info.textContent="선택된 오브젝트 · "+selectedObject.userData.objectName;
-}
-
-function initialize3D(){
-if(renderer)return;
-
-try{
-THREE=await import("https://esm.sh/three@0.170.0");
-
-scene=new THREE.Scene();
-scene.background=new THREE.Color(0x050b15);
-
-const width=lab3d.clientWidth||400;
-const height=lab3d.clientHeight||300;
-const aspect=width/height;
-
-camera3D=new THREE.OrthographicCamera(
--width/2*aspect,
-width/2*aspect,
-height/2,
--height/2,
-0.1,
-1000
-);
-camera3D.position.set(0,0,500);
-camera3D.lookAt(0,0,0);
-
-renderer=new THREE.WebGLRenderer({
-antialias:true,
-alpha:true
+function labMessage(text){$("handStatus").textContent=text;}
+$("enterLab").addEventListener("click",async()=>{
+homeView.style.display="none";
+labView.style.display="block";
+window.scrollTo(0,0);
+labMessage("3D INTERFACE · INITIALIZING...");
+try{await initialize3D();labMessage("HOLOGRAPHIC SYSTEM · READY");}
+catch(e){console.error(e);labMessage("3D INITIALIZATION FAILED · "+e.message);}
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
-renderer.setSize(width,height);
-renderer.domElement.style.touchAction="manipulation";
-lab3d.appendChild(renderer.domElement);
+$("exitLab").addEventListener("click",async()=>{
+await stopHandTracking();
+labView.style.display="none";
+homeView.style.display="block";
+window.scrollTo(0,0);
+});
 
+async function initialize3D(){
+if(renderer)return;
+THREE=await import("https://esm.sh/three@0.170.0");
+scene=new THREE.Scene();
+const w=labStage.clientWidth,h=labStage.clientHeight;
+camera3D=new THREE.OrthographicCamera(-w/2,w/2,h/2,-h/2,.1,1000);
+camera3D.position.z=500;
+renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+renderer.setSize(w,h);
+renderer.setClearColor(0x000000,0);
+renderer.domElement.id="labCanvas";
+lab3d.appendChild(renderer.domElement);
 raycaster=new THREE.Raycaster();
 pointer=new THREE.Vector2();
-
-const ambient=new THREE.AmbientLight(0xffffff,1.5);
-scene.add(ambient);
-
-const pointLight=new THREE.PointLight(0x55eaff,2,1000);
-pointLight.position.set(-100,150,250);
-scene.add(pointLight);
-
-const secondLight=new THREE.PointLight(0x5577ff,1.5,1000);
-secondLight.position.set(150,-100,200);
-scene.add(secondLight);
-
+scene.add(new THREE.AmbientLight(0x8bdfff,1.8));
+const light=new THREE.PointLight(0x55eaff,3,800);
+light.position.set(0,0,200);
+scene.add(light);
 renderer.domElement.addEventListener("pointerdown",selectObjectAtPointer);
-
-window.addEventListener("resize",resize3D);
-
-addLabObject("sphere");
+window.addEventListener("resize",resizeLab3D);
+createShape("sphere");
 animate3D();
-
-labMessage("HOLOGRAPHIC LAB · READY");
-
-}catch(error){
-console.error("3D initialization failed:",error);
-labMessage("3D INITIALIZATION FAILED");
 }
-}
-
-function resize3D(){
-if(!renderer||!camera3D||!lab3d)return;
-
-const width=lab3d.clientWidth||400;
-const height=lab3d.clientHeight||300;
-const aspect=width/height;
-
-camera3D.left=-width/2*aspect;
-camera3D.right=width/2*aspect;
-camera3D.top=height/2;
-camera3D.bottom=-height/2;
+function resizeLab3D(){
+if(!renderer||!camera3D)return;
+const w=labStage.clientWidth,h=labStage.clientHeight;
+camera3D.left=-w/2;camera3D.right=w/2;camera3D.top=h/2;camera3D.bottom=-h/2;
 camera3D.updateProjectionMatrix();
-
-renderer.setSize(width,height);
+renderer.setSize(w,h);
 }
-
 function createGeometry(type){
 switch(type){
-case "cube":
-return new THREE.BoxGeometry(65,65,65);
-
-case "torus":
-return new THREE.TorusGeometry(38,12,16,80);
-
-case "cone":
-return new THREE.ConeGeometry(42,75,6);
-
-case "cylinder":
-return new THREE.CylinderGeometry(35,35,70,32);
-
-case "octahedron":
-return new THREE.OctahedronGeometry(48);
-
-case "sphere":
-default:
-return new THREE.SphereGeometry(42,40,40);
+case "cube":return new THREE.BoxGeometry(75,75,75);
+case "pyramid":return new THREE.ConeGeometry(48,90,4);
+case "torus":return new THREE.TorusGeometry(43,13,12,64);
+default:return new THREE.SphereGeometry(43,36,36);
 }
 }
-
-function addLabObject(type="sphere"){
-if(!scene||!THREE)return;
-
-const colors=[
-0x55eaff,
-0x8b7cff,
-0x46f0bd,
-0xffc76a,
-0xff6f91
-];
-
-const color=colors[(nextObjectId-1)%colors.length];
-
-const material=new THREE.MeshStandardMaterial({
-color,
-metalness:.55,
-roughness:.25,
-emissive:color,
-emissiveIntensity:.12
-});
-
-const geometry=createGeometry(type);
-const object=new THREE.Mesh(geometry,material);
-
-object.position.set(
-((objects.length%4)-1.5)*90,
-Math.floor(objects.length/4)*75,
-0
-);
-
-object.userData={
-id:nextObjectId++,
-objectName:type.toUpperCase(),
-rotating:true,
-baseSpeed:.008
-};
-
-scene.add(object);
-objects.push(object);
-
-selectObject(object);
-labMessage("OBJECT CREATED · "+type.toUpperCase());
-
-return object;
+function createShape(type){
+if(!renderer||!THREE)return;
+const colors=[0x39eaff,0x2caaff,0x83f5ff,0x36d5ff];
+const material=new THREE.MeshStandardMaterial({color:colors[(nextObjectId-1)%colors.length],emissive:0x087c9f,emissiveIntensity:1.2,metalness:.45,roughness:.25,wireframe:false});
+const mesh=new THREE.Mesh(createGeometry(type),material);
+const index=objects.length;
+const positions=[[-85,35,0],[85,35,0],[-85,-55,0],[85,-55,0],[0,0,0],[0,90,0],[0,-90,0]];
+const pos=positions[index%positions.length];
+mesh.position.set(pos[0],pos[1],0);
+mesh.userData={id:nextObjectId++,type,rotating:true,baseSpeed:.008+Math.random()*.008};
+const edges=new THREE.EdgesGeometry(mesh.geometry);
+const line=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0x8af5ff,transparent:true,opacity:.5}));
+mesh.add(line);
+mesh.userData.edge=line;
+scene.add(mesh);
+objects.push(mesh);
+selectObject(mesh);
+labPlaceholder.style.display="none";
+updateObjectUI();
 }
-
-function selectObject(object){
-if(!object)return;
-
-selectedObject=object;
-
-objects.forEach(item=>{
-if(item.material){
-item.material.emissiveIntensity=item===object?.28:.12;
-}
-});
-
-updateSelectedObjectInfo();
-}
-
 function selectObjectAtPointer(event){
-if(!renderer||!camera3D||!raycaster)return;
-
+if(!renderer||!camera3D)return;
 const rect=renderer.domElement.getBoundingClientRect();
-
 pointer.x=((event.clientX-rect.left)/rect.width)*2-1;
 pointer.y=-((event.clientY-rect.top)/rect.height)*2+1;
-
 raycaster.setFromCamera(pointer,camera3D);
-
 const hits=raycaster.intersectObjects(objects,false);
-
-if(hits.length){
-selectObject(hits[0].object);
-labMessage("OBJECT SELECTED · HAND CONTROL READY");
+if(hits.length){selectObject(hits[0].object);labMessage("OBJECT SELECTED · HAND CONTROL READY");}
 }
-}
-
-function deleteSelectedObject(){
-if(!selectedObject)return;
-
-if(draggingObject===selectedObject){
-releasePinch();
-}
-
-scene.remove(selectedObject);
-
-selectedObject.geometry.dispose();
-selectedObject.material.dispose();
-
-objects=objects.filter(obj=>obj!==selectedObject);
-selectedObject=null;
-
-updateSelectedObjectInfo();
-labMessage("OBJECT DELETED");
-}
-
-function resetLabObjects(){
-releasePinch();
-
+function selectObject(mesh){
+selectedObject=mesh;
 objects.forEach(obj=>{
+obj.material.emissiveIntensity=obj===mesh?2.5:1.2;
+obj.scale.setScalar(obj===mesh?1.12:1);
+});
+updateObjectUI();
+}
+function updateObjectUI(){
+if(!selectedObject){$("selectedObject").textContent="SELECTED OBJECT · NONE";return;}
+const labels={sphere:"SPHERE",cube:"CUBE",pyramid:"PYRAMID",torus:"TORUS"};
+$("selectedObject").textContent="SELECTED · "+labels[selectedObject.userData.type]+" #"+selectedObject.userData.id+" · "+(movementPaused?"PAUSED":selectedObject.userData.rotating?"ACTIVE":"STOPPED");
+}
+function deleteSelected(){
+if(!selectedObject)return;
+const target=selectedObject;
+scene.remove(target);
+target.geometry.dispose();
+target.material.dispose();
+if(target.userData.edge){target.userData.edge.geometry.dispose();target.userData.edge.material.dispose();}
+objects=objects.filter(o=>o!==target);
+selectedObject=objects.length?objects[objects.length-1]:null;
+if(selectedObject)selectObject(selectedObject);else updateObjectUI();
+if(objects.length===0)labPlaceholder.style.display="grid";
+}
+function resetShapes(){
+[...objects].forEach(obj=>{
 scene.remove(obj);
 obj.geometry.dispose();
 obj.material.dispose();
+if(obj.userData.edge){obj.userData.edge.geometry.dispose();obj.userData.edge.material.dispose();}
 });
-
 objects=[];
 selectedObject=null;
 nextObjectId=1;
-movementPaused=false;
-
-addLabObject("sphere");
-
-updateSelectedObjectInfo();
-labMessage("LAB RESET · COMPLETE");
+labPlaceholder.style.display="grid";
+updateObjectUI();
+createShape("sphere");
 }
-
-function setRotationState(enabled){
-movementPaused=!enabled;
-
-if(selectedObject){
-selectedObject.userData.rotating=enabled;
-}
-
-labMessage(enabled
-?"ROTATION · RESUMED"
-:"ROTATION · PAUSED");
-}
-
 function animate3D(){
 requestAnimationFrame(animate3D);
-
 if(!renderer||!scene||!camera3D)return;
-
-if(!movementPaused){
 objects.forEach(obj=>{
-if(obj.userData.rotating){
+if(obj.userData.rotating&&!movementPaused||obj!==selectedObject&&obj.userData.rotating){
 obj.rotation.x+=obj.userData.baseSpeed;
 obj.rotation.y+=obj.userData.baseSpeed*1.3;
 }
 });
+if(selectedObject&&handTarget&&handVisible&&!movementPaused){
+selectedObject.position.x+=(handTarget.x-selectedObject.position.x)*FOLLOW_SMOOTHING;
+selectedObject.position.y+=(handTarget.y-selectedObject.position.y)*FOLLOW_SMOOTHING;
 }
-
-if(draggingObject&&dragTarget&&!movementPaused){
-draggingObject.position.x+=
-(dragTarget.x-draggingObject.position.x)*DRAG_SMOOTHING;
-
-draggingObject.position.y+=
-(dragTarget.y-draggingObject.position.y)*DRAG_SMOOTHING;
-}
-
-if(handCursor&&trackingActive){
-cursorX+=(cursorTargetX-cursorX)*CURSOR_SMOOTHING;
-cursorY+=(cursorTargetY-cursorY)*CURSOR_SMOOTHING;
-
-handCursor.style.left=cursorX+"px";
-handCursor.style.top=cursorY+"px";
-}
-
 renderer.render(scene,camera3D);
 }
-
-/* HAND TRACKING */
-
-async function initializeHandLandmarker(){
-if(handLandmarker)return handLandmarker;
-
-try{
-const vision=await import(
-"https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14"
-);
-
-const fileset=await vision.FilesetResolver.forVisionTasks(
-"https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-);
-
-const options={
-baseOptions:{
-modelAssetPath:
-"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-delegate:"GPU"
-},
-runningMode:"VIDEO",
-numHands:1
-};
-
-try{
-handLandmarker=await vision.HandLandmarker.createFromOptions(
-fileset,
-options
-);
-}catch(gpuError){
-console.warn("GPU unavailable. Switching to CPU.",gpuError);
-
-options.baseOptions.delegate="CPU";
-
-handLandmarker=await vision.HandLandmarker.createFromOptions(
-fileset,
-options
-);
-}
-
-return handLandmarker;
-
-}catch(error){
-console.error("Hand tracking initialization failed:",error);
-labMessage("HAND TRACKING INITIALIZATION FAILED");
-throw error;
-}
-}
-
-async function startHandTracking(){
-if(trackingActive)return;
-
-try{
-if(!renderer)await initialize3D();
-
-labMessage("CAMERA · REQUESTING PERMISSION");
-
-cameraStream=await navigator.mediaDevices.getUserMedia({
-video:{
-facingMode:"user",
-width:{ideal:640},
-height:{ideal:480}
-},
-audio:false
+document.querySelectorAll("[data-shape]").forEach(button=>{
+button.addEventListener("click",()=>{
+createShape(button.dataset.shape);
+labMessage("OBJECT CREATED · "+button.dataset.shape.toUpperCase());
+});
+});
+$("deleteShape").addEventListener("click",()=>{
+if(!selectedObject){labMessage("NO OBJECT SELECTED");return;}
+deleteSelected();
+labMessage("OBJECT DELETED");
+});
+$("resetShapes").addEventListener("click",()=>{
+resetShapes();
+labMessage("HOLOGRAPHIC SPACE RESET");
 });
 
+/* HAND TRACKING */
+async function initializeHandLandmarker(){
+const vision=await import("https://esm.sh/@mediapipe/tasks-vision@0.10.14");
+const fileset=await vision.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+const modelURL="https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+try{
+handLandmarker=await vision.HandLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetPath:modelURL,delegate:"GPU"},runningMode:"VIDEO",numHands:1});
+}catch(gpuError){
+console.warn("GPU delegate unavailable; trying CPU",gpuError);
+handLandmarker=await vision.HandLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetPath:modelURL,delegate:"CPU"},runningMode:"VIDEO",numHands:1});
+}
+}
+async function startHandTracking(){
+if(trackingActive)return;
+if(!navigator.mediaDevices?.getUserMedia){labMessage("CAMERA NOT SUPPORTED");return;}
+$("startCamera").disabled=true;
+labMessage("CAMERA SYSTEM · INITIALIZING...");
+try{
+cameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:"user",width:{ideal:640},height:{ideal:480}}});
 cameraVideo.srcObject=cameraStream;
 cameraVideo.style.display="block";
-
 await cameraVideo.play();
-
+labPlaceholder.style.display=objects.length?"none":"grid";
+labMessage("HAND TRACKING MODEL · LOADING...");
 await initializeHandLandmarker();
-
 trackingActive=true;
 lastVideoTime=-1;
 previousGesture="";
-
-if(handCursor)handCursor.style.display="block";
-
-updateLabButtons();
-labMessage("HAND TRACKING · SEARCHING FOR HAND");
-
+handVisible=false;
+movementPaused=false;
+if(selectedObject)selectedObject.userData.rotating=true;
+$("stopCamera").disabled=false;
+labMessage("HAND TRACKING · ACTIVE · MOVE YOUR HAND");
 trackingLoop();
-
 }catch(error){
 console.error(error);
-
-stopHandTracking();
-
-labMessage(
-error.name==="NotAllowedError"
-?"CAMERA PERMISSION DENIED"
-:"HAND TRACKING START FAILED"
-);
+await stopHandTracking();
+$("startCamera").disabled=false;
+if(error.name==="NotAllowedError")labMessage("CAMERA ACCESS DENIED · 카메라 권한을 허용해 주세요.");
+else if(error.name==="NotFoundError")labMessage("CAMERA NOT FOUND");
+else labMessage("SYSTEM ERROR · "+error.message);
 }
 }
-
 function classifyGesture(landmarks){
-if(!landmarks||landmarks.length<21)return "NONE";
-
-const tips=[8,12,16,20];
-const bases=[6,10,14,18];
-
+const fingerPairs=[[8,6],[12,10],[16,14],[20,18]];
 let extended=0;
-
-for(let i=0;i<4;i++){
-if(landmarks[tips[i]].y<landmarks[bases[i]].y-.015){
-extended++;
-}
-}
-
-const indexExtended=
-landmarks[8].y<landmarks[6].y-.015;
-
-const pinchDistance=Math.hypot(
-landmarks[4].x-landmarks[8].x,
-landmarks[4].y-landmarks[8].y
-);
-
+for(const [tip,pip] of fingerPairs){if(landmarks[tip].y<landmarks[pip].y-.015)extended++;}
 if(extended>=4)return "OPEN_PALM";
-
-if(
-pinchDistance<PINCH_THRESHOLD&&
-(indexExtended||extended>=1)
-){
-return "PINCH";
-}
-
 if(extended<=1)return "FIST";
-
 return "OTHER";
 }
-
-function updateHandCursor(landmarks){
-if(!labStage||!handCursor)return;
-
+function updateHandTarget(landmarks){
+if(!selectedObject||movementPaused)return;
 const rect=labStage.getBoundingClientRect();
-
-cursorTargetX=(1-landmarks[8].x)*rect.width;
-cursorTargetY=landmarks[8].y*rect.height;
-
-if(handCursor.style.display==="none"){
-handCursor.style.display="block";
+const w=rect.width,h=rect.height;
+const palmPoints=[landmarks[0],landmarks[5],landmarks[9],landmarks[13],landmarks[17]];
+let x=0,y=0;
+palmPoints.forEach(p=>{x+=p.x;y+=p.y;});
+x/=palmPoints.length;y/=palmPoints.length;
+const mirroredX=1-x;
+const margin=55;
+const usableW=Math.max(1,w-margin*2);
+const usableH=Math.max(1,h-margin*2);
+const screenX=margin+mirroredX*usableW;
+const screenY=margin+y*usableH;
+handTarget={x:screenX-w/2,y:h/2-screenY};
 }
-
-}
-
-function screenToWorld(x,y){
-if(!renderer||!camera3D||!raycaster)return null;
-
-const rect=renderer.domElement.getBoundingClientRect();
-
-const screenX=rect.left+x;
-const screenY=rect.top+y;
-
-pointer.x=((screenX-rect.left)/rect.width)*2-1;
-pointer.y=-((screenY-rect.top)/rect.height)*2+1;
-
-raycaster.setFromCamera(pointer,camera3D);
-
-const plane=new THREE.Plane(
-new THREE.Vector3(0,0,1),
-0
-);
-
-const point=new THREE.Vector3();
-
-if(!raycaster.ray.intersectPlane(plane,point))return null;
-
-return point;
-}
-
-function beginPinchDrag(){
-if(!renderer||!raycaster||movementPaused)return;
-
-const world=screenToWorld(cursorX,cursorY);
-
-if(!world)return;
-
-const rect=renderer.domElement.getBoundingClientRect();
-
-pointer.x=(cursorX/rect.width)*2-1;
-pointer.y=-(cursorY/rect.height)*2+1;
-
-raycaster.setFromCamera(pointer,camera3D);
-
-const hits=raycaster.intersectObjects(objects,false);
-
-if(!hits.length){
-labMessage("PINCH · NO OBJECT UNDER CURSOR");
-return;
-}
-
-const object=hits[0].object;
-
-selectObject(object);
-
-draggingObject=object;
-
-dragOffset={
-x:object.position.x-world.x,
-y:object.position.y-world.y
-};
-
-dragTarget={
-x:object.position.x,
-y:object.position.y
-};
-
-isPinching=true;
-
-if(handCursor)handCursor.classList.add("pinching");
-
-labMessage("OBJECT GRABBED · DRAG TO MOVE");
-}
-
-function updatePinchDrag(){
-if(!isPinching||!draggingObject||!dragOffset)return;
-if(movementPaused)return;
-
-const world=screenToWorld(cursorX,cursorY);
-if(!world)return;
-
-dragTarget={
-x:world.x+dragOffset.x,
-y:world.y+dragOffset.y
-};
-}
-
-function releasePinch(){
-if(draggingObject){
-labMessage("OBJECT RELEASED");
-}
-
-draggingObject=null;
-dragOffset=null;
-dragTarget=null;
-isPinching=false;
-
-if(handCursor)handCursor.classList.remove("pinching");
-}
-
 function applyGesture(gesture){
 if(gesture===previousGesture)return;
-
 previousGesture=gesture;
-
+if(!selectedObject){labMessage("HAND DETECTED · TOUCH AN OBJECT FIRST");return;}
 if(gesture==="FIST"){
-releasePinch();
-setRotationState(false);
-labMessage("GESTURE · CLOSED FIST · ROTATION PAUSED");
-return;
-}
-
-if(gesture==="OPEN_PALM"){
-setRotationState(true);
-labMessage("GESTURE · OPEN PALM · ROTATION RESUMED");
-return;
-}
-
-if(gesture==="PINCH"){
-if(!isPinching){
-beginPinchDrag();
-}
-return;
-}
-
-if(gesture==="OTHER"){
-return;
+movementPaused=true;
+selectedObject.userData.rotating=false;
+updateObjectUI();
+labMessage("CLOSED FIST · OBJECT PAUSED");
+}else if(gesture==="OPEN_PALM"){
+movementPaused=false;
+selectedObject.userData.rotating=true;
+updateObjectUI();
+labMessage("OPEN PALM · OBJECT FOLLOWING YOUR HAND");
+}else if(gesture==="OTHER"){
+labMessage(movementPaused?"OBJECT PAUSED · OPEN YOUR PALM TO RESUME":"HAND TRACKING · MOVE YOUR HAND");
 }
 }
-
 function trackingLoop(){
 if(!trackingActive)return;
-
 trackingFrame=requestAnimationFrame(trackingLoop);
-
-if(
-!handLandmarker||
-!cameraVideo||
-cameraVideo.readyState<2||
-cameraVideo.currentTime===lastVideoTime
-){
-return;
-}
-
+if(!handLandmarker||cameraVideo.readyState<2)return;
+if(cameraVideo.currentTime===lastVideoTime)return;
 lastVideoTime=cameraVideo.currentTime;
-
 try{
-const result=handLandmarker.detectForVideo(
-cameraVideo,
-performance.now()
-);
-
-if(result.landmarks&&result.landmarks.length>0){
-const landmarks=result.landmarks[0];
-
-updateHandCursor(landmarks);
-
+const results=handLandmarker.detectForVideo(cameraVideo,performance.now());
+if(results.landmarks?.length){
+const landmarks=results.landmarks[0];
+handVisible=true;
 const gesture=classifyGesture(landmarks);
-
-if(gesture==="PINCH"){
-if(previousGesture!=="PINCH"){
-applyGesture("PINCH");
-}
-updatePinchDrag();
-}else{
-if(isPinching)releasePinch();
 applyGesture(gesture);
-}
-
+if(gesture!=="FIST"&&!movementPaused)updateHandTarget(landmarks);
 }else{
-if(handCursor)handCursor.style.display="none";
-
-releasePinch();
+handVisible=false;
+handTarget=null;
 previousGesture="";
-
-labMessage("HAND TRACKING · SEARCHING FOR HAND");
+labMessage("SEARCHING FOR HAND...");
 }
-
-}catch(error){
-console.warn("Tracking frame error:",error);
+}catch(error){console.error("Tracking error:",error);}
 }
-}
-
-function stopHandTracking(){
+async function stopHandTracking(){
 trackingActive=false;
-
-if(trackingFrame!==null){
-cancelAnimationFrame(trackingFrame);
-trackingFrame=null;
-}
-
-releasePinch();
-
-if(cameraStream){
-cameraStream.getTracks().forEach(track=>track.stop());
-cameraStream=null;
-}
-
-if(cameraVideo){
+if(trackingFrame!==null){cancelAnimationFrame(trackingFrame);trackingFrame=null;}
+if(cameraStream){cameraStream.getTracks().forEach(track=>track.stop());cameraStream=null;}
 cameraVideo.pause();
 cameraVideo.srcObject=null;
 cameraVideo.style.display="none";
-}
-
-if(handCursor){
-handCursor.style.display="none";
-handCursor.classList.remove("pinching");
-}
-
+if(handLandmarker){try{handLandmarker.close();}catch(e){console.log(e);}handLandmarker=null;}
 previousGesture="";
-lastVideoTime=-1;
+handVisible=false;
+handTarget=null;
 movementPaused=false;
-
-updateLabButtons();
-labMessage("HAND TRACKING · STOPPED");
+$("startCamera").disabled=false;
+$("stopCamera").disabled=true;
+labMessage("HAND TRACKING · STANDBY");
 }
-
-/* LAB CONTROLS */
-
-const labControlMap={
-addSphere:"sphere",
-addCube:"cube",
-addTorus:"torus",
-addCone:"cone",
-addCylinder:"cylinder",
-addOctahedron:"octahedron"
-};
-
-Object.entries(labControlMap).forEach(([id,type])=>{
-const button=$(id);
-if(button){
-button.addEventListener("click",()=>{
-if(!renderer){
-initialize3D().then(()=>addLabObject(type));
-}else{
-addLabObject(type);
-}
-});
-}
-});
-
-const startTrackingButton=$("startTracking");
-const stopTrackingButton=$("stopTracking");
-const deleteObjectButton=$("deleteObject");
-const resetLabButton=$("resetLab");
-const pauseRotationButton=$("pauseRotation");
-const resumeRotationButton=$("resumeRotation");
-
-if(startTrackingButton){
-startTrackingButton.addEventListener("click",startHandTracking);
-}
-
-if(stopTrackingButton){
-stopTrackingButton.addEventListener("click",stopHandTracking);
-}
-
-if(deleteObjectButton){
-deleteObjectButton.addEventListener("click",deleteSelectedObject);
-}
-
-if(resetLabButton){
-resetLabButton.addEventListener("click",resetLabObjects);
-}
-
-if(pauseRotationButton){
-pauseRotationButton.addEventListener("click",()=>setRotationState(false));
-}
-
-if(resumeRotationButton){
-resumeRotationButton.addEventListener("click",()=>setRotationState(true));
-}
-
-/* OPTIONAL DATA-ATTRIBUTE CONTROLS */
-
-document.querySelectorAll("[data-lab-shape]").forEach(button=>{
-button.addEventListener("click",()=>{
-const type=button.dataset.labShape;
-if(!renderer){
-initialize3D().then(()=>addLabObject(type));
-}else{
-addLabObject(type);
-}
-});
-});
-
-document.querySelectorAll("[data-lab-action]").forEach(button=>{
-button.addEventListener("click",()=>{
-const action=button.dataset.labAction;
-
-if(action==="start-tracking")startHandTracking();
-if(action==="stop-tracking")stopHandTracking();
-if(action==="delete")deleteSelectedObject();
-if(action==="reset")resetLabObjects();
-if(action==="pause")setRotationState(false);
-if(action==="resume")setRotationState(true);
-});
-});
-
-/* INITIALIZE LAB */
-
-initialize3D();
-
+$("startCamera").addEventListener("click",startHandTracking);
+$("stopCamera").addEventListener("click",stopHandTracking);
+window.addEventListener("pagehide",()=>{stopHandTracking();});
+startAI();
 </script>
 </body>
 </html>
