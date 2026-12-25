@@ -250,7 +250,7 @@ const n=text.toLowerCase().replace(/[.,!?~·]/g," ").replace(/\s+/g," ").trim();
 const language=detectLanguage(text);
 if(!(/소개|넌\s*누구야|너는\s*누구야|너\s*누구야|너에\s*대해|네\s*정체|누가\s*(만들|개발)|who are you|introduce yourself|tell me about yourself|who made you|who created you/.test(n)))return false;
 if(language==="en"){
-jarvisReply("I am J.A.R.V.I.S., which stands for Just A Rather Very Intelligent System. I am a personal AI assistant inspired by the J.A.R.V.I.S. system from Marvel, and I am currently being developed and improved. I am always ready for your commands.");
+jarvisReply("I am J.A.R.V.I.S., which stands for Just A Rather Very Intelligent System. I am a personal AI assistant created by Ms. Jihyo, who was inspired by the J.A.R.V.I.S. system from Marvel. I am currently being developed and improved, and I am always ready for your commands.");
 }else{
 jarvisReply("저는 J.A.R.V.I.S., Just A Rather Very Intelligent System입니다. 지효님이 마블의 J.A.R.V.I.S.에서 영감을 받아 직접 개발하고 있는 개인 AI 비서입니다. 아직 발전 중이지만, 언제든 명령을 기다리고 있습니다.");
 }
