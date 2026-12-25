@@ -71,12 +71,12 @@ footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:cen
 .labPanel{border:1px solid var(--line);background:rgba(3,18,32,.85);padding:12px;margin:14px 0;box-shadow:inset 0 0 25px rgba(15,125,170,.08)}
 .labLabel{color:#6eb8d0;font-size:10px;letter-spacing:3px;margin-bottom:12px}
 #labStage{position:relative;width:100%;aspect-ratio:4/3;min-height:220px;overflow:hidden;border:1px solid rgba(85,234,255,.4);background:radial-gradient(ellipse at center,rgba(15,69,91,.5),transparent 70%),#020914;touch-action:none}
-#cameraVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:.55;display:none}
+#cameraVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:.55;display:none;z-index:1}
 #lab3d{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:auto}
 #lab3d canvas{display:block;width:100%;height:100%;touch-action:none}
 #labStage::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:3;background:linear-gradient(rgba(85,234,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(85,234,255,.06) 1px,transparent 1px);background-size:30px 30px}
-#labPlaceholder{position:absolute;inset:0;display:grid;place-items:center;color:#579bb5;font-size:12px;letter-spacing:2px;z-index:1;padding:20px;pointer-events:none}
-#handPointer{position:absolute;width:22px;height:22px;border:2px solid #8af5ff;border-radius:50%;box-shadow:0 0 12px #55eaff,inset 0 0 8px #55eaff;transform:translate(-50%,-50%);display:none;pointer-events:none;z-index:4}
+#labPlaceholder{position:absolute;inset:0;display:grid;place-items:center;color:#579bb5;font-size:12px;letter-spacing:2px;z-index:4;padding:20px;pointer-events:none}
+#handPointer{position:absolute;width:22px;height:22px;border:2px solid #8af5ff;border-radius:50%;box-shadow:0 0 12px #55eaff,inset 0 0 8px #55eaff;transform:translate(-50%,-50%);display:none;pointer-events:none;z-index:5}
 #handPointer.locking{border-color:#fff;box-shadow:0 0 18px #fff,inset 0 0 10px #55eaff}
 #handStatus{color:#7bd9ee;font-size:11px;letter-spacing:1px;padding:12px 4px 4px;min-height:32px}
 .labButtons button{flex:1;min-width:0;padding:12px 5px;font-size:11px}
@@ -209,7 +209,7 @@ button{padding:11px 10px;font-size:12px}
 <strong>01 / INDEX FINGER POINTER</strong><br>
 검지 끝의 홀로그램 포인터로 도형을 3초간 가리키면 선택됩니다.<br><br>
 <strong>02 / OBJECT MOVEMENT</strong><br>
-선택된 도형은 검지 끝의 움직임을 따라갑니다.<br><br>
+3초 선택이 완료된 도형은 검지 끝의 움직임을 따라갑니다.<br><br>
 <strong>03 / TWO-FINGER PINCH</strong><br>
 두 손가락을 벌리면 확대되고, 모으면 축소됩니다.<br><br>
 <strong>04 / CLOSED FIST</strong><br>
@@ -226,6 +226,7 @@ button{padding:11px 10px;font-size:12px}
 </main>
 
 <footer>STARK INDUSTRIES · J.A.R.V.I.S. PERSONAL SYSTEM</footer>
+
 <script type="module">
 import {CreateMLCEngine} from "https://esm.run/@mlc-ai/web-llm";
 
@@ -284,25 +285,31 @@ chat.scrollTop=chat.scrollHeight;
 return el;
 }
 
+/* WAKE PHRASE */
+
 function normalizeWakePhrase(text){
-return text.toLowerCase()
+return String(text||"").toLowerCase()
 .replace(/[.,!?~·]/g," ")
-.replace(/헬로/g," hello ")
-.replace(/자비스/g," jarvis ")
+.replace(/헬로/g,"hello")
+.replace(/자비스/g,"jarvis")
 .replace(/\s+/g," ")
 .trim();
 }
 
 function isWakePhrase(text){
 const n=normalizeWakePhrase(text);
-if(n==="안녕"||n==="안녕 자비스")return true;
-const words=n.split(" ").filter(Boolean);
-if(words.length===0)return false;
-if(words.every(word=>word==="hello"))return true;
-if(words[words.length-1]==="jarvis"){
-return words.slice(0,-1).every(word=>word==="hello");
-}
-return false;
+
+const greetings=[
+"안녕",
+"안녕하세요",
+"안녕 jarvis",
+"안녕하세요 jarvis",
+"hello",
+"hello jarvis",
+"hi jarvis"
+];
+
+return greetings.includes(n);
 }
 
 function respondToWakePhrase(){
@@ -444,7 +451,7 @@ return voiceLoadPromise;
 
 function testVoice(index){
 const selected=availableVoices[index];
-if(!selected)return;
+if(!selected||!synth)return;
 
 synth.cancel();
 
@@ -851,158 +858,123 @@ return false;
 $("pauseTimer").addEventListener("click",pauseTimerAction);
 $("resumeTimer").addEventListener("click",resumeTimerAction);
 $("cancelTimer").addEventListener("click",cancelTimerAction);
-/* SPEECH RECOGNITION */
+   /* SPEECH RECOGNITION */
 
-const SpeechRecognitionAPI=
-window.SpeechRecognition||window.webkitSpeechRecognition;
+function createRecognition(){
+const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 
-function setupRecognition(){
-if(!SpeechRecognitionAPI){
-status.textContent="MIC SYSTEM · NOT SUPPORTED";
+if(!SpeechRecognition){
 mic.disabled=true;
-return;
+mic.textContent="음성 인식 미지원 브라우저";
+return null;
 }
 
-recognition=new SpeechRecognitionAPI();
-recognition.continuous=true;
-recognition.interimResults=true;
-recognition.lang=recognitionLanguage;
+const rec=new SpeechRecognition();
+rec.lang=recognitionLanguage;
+rec.continuous=false;
+rec.interimResults=true;
+rec.maxAlternatives=1;
 
-recognition.onstart=()=>{
+rec.onstart=()=>{
 isListening=true;
-mic.classList.add("active");
-mic.textContent="MIC · LISTENING";
-status.textContent="MIC SYSTEM · LISTENING";
+mic.classList.add("listening");
+mic.textContent="🎙 듣는 중...";
+status.textContent="VOICE INPUT · LISTENING";
 };
 
-recognition.onend=()=>{
-isListening=false;
-mic.classList.remove("active");
-mic.textContent="MIC";
-
-if(voiceEnabled&&mic.dataset.enabled==="true"){
-try{
-recognition.start();
-}catch(e){
-console.log("Recognition restart:",e);
-}
-}else{
-status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
-}
-};
-
-recognition.onerror=event=>{
-console.warn("Speech recognition:",event.error);
-
-if(event.error==="not-allowed"||event.error==="service-not-allowed"){
-mic.dataset.enabled="false";
-mic.textContent="MIC";
-status.textContent="MIC ERROR · PERMISSION DENIED";
-}
-};
-
-recognition.onresult=event=>{
+rec.onresult=event=>{
 let finalText="";
+let interimText="";
 
 for(let i=event.resultIndex;i<event.results.length;i++){
-const transcript=event.results[i][0].transcript.trim();
-
-if(event.results[i].isFinal){
-finalText+=transcript;
-}
+const result=event.results[i];
+if(result.isFinal)finalText+=result[0].transcript;
+else interimText+=result[0].transcript;
 }
 
-if(!finalText)return;
+if(interimText){
+status.textContent="VOICE INPUT · "+interimText;
+}
 
-if(isWakePhrase(finalText)){
+if(finalText.trim()){
+const spoken=finalText.trim();
+
+if(isWakePhrase(spoken)){
 respondToWakePhrase();
 return;
 }
 
-processVoiceCommand(finalText);
+sendMessage(spoken,true);
+}
 };
 
-recognition.onnomatch=()=>{
-console.log("No speech match.");
+rec.onerror=event=>{
+console.warn("Speech recognition error:",event.error);
+status.textContent="VOICE INPUT · "+event.error;
 };
+
+rec.onend=()=>{
+isListening=false;
+mic.classList.remove("listening");
+mic.textContent="🎙 마이크 입력";
+};
+
+return rec;
 }
 
-function setRecognitionLanguage(language){
-recognitionLanguage=language;
-
-if(recognition){
-const wasListening=isListening;
-
-try{
-recognition.stop();
-}catch(e){}
-
-recognition.lang=language;
-
-if(wasListening){
-setTimeout(()=>{
-try{
-recognition.start();
-}catch(e){}
-},300);
-}
-}
-
-speechLanguageButton.textContent=
-language==="ko-KR"?"한국어 음성 인식":"ENGLISH RECOGNITION";
-}
-
-speechLanguageButton.addEventListener("click",()=>{
-setRecognitionLanguage(
-recognitionLanguage==="ko-KR"?"en-US":"ko-KR"
-);
-});
-
-mic.addEventListener("click",()=>{
-if(!recognition){
-setupRecognition();
-}
-
-if(!recognition)return;
-
-if(isListening){
-mic.dataset.enabled="false";
-try{
-recognition.stop();
-}catch(e){}
+function startListening(){
+if(!voiceEnabled){
+jarvisReply("먼저 VOICE SYSTEM을 활성화해 주세요.");
 return;
 }
 
-mic.dataset.enabled="true";
+if(!recognition)recognition=createRecognition();
+if(!recognition)return;
 
 try{
 recognition.lang=recognitionLanguage;
 recognition.start();
 }catch(e){
-status.textContent="MIC ERROR · "+e.message;
+console.warn(e);
 }
-});
+}
 
-stopVoice.addEventListener("click",()=>{
-if(synth)synth.cancel();
-
+function stopListening(){
 if(recognition&&isListening){
-mic.dataset.enabled="false";
-try{
-recognition.stop();
-}catch(e){}
+try{recognition.stop();}catch(e){}
+}
 }
 
-status.textContent="VOICE OUTPUT STOPPED";
+mic.addEventListener("click",()=>{
+if(isListening)stopListening();
+else startListening();
 });
 
-/* INDEXEDDB CONVERSATION MEMORY */
+speechLanguageButton.addEventListener("click",()=>{
+recognitionLanguage=recognitionLanguage==="ko-KR"?"en-US":"ko-KR";
+
+speechLanguageButton.textContent=
+recognitionLanguage==="ko-KR"
+?"음성 인식 언어 · 한국어"
+:"Speech Recognition · English";
+
+if(recognition){
+try{recognition.stop();}catch(e){}
+recognition.lang=recognitionLanguage;
+}
+
+jarvisReply(recognitionLanguage==="ko-KR"
+?"음성 인식 언어를 한국어로 변경했습니다."
+:"Speech recognition language changed to English.");
+});
+
+/* INDEXEDDB MEMORY */
 
 const DB_NAME="JARVIS_MEMORY";
 const DB_VERSION=1;
 const STORE_NAME="conversations";
 
-function openMemoryDB(){
+function openDatabase(){
 return new Promise((resolve,reject)=>{
 if(!("indexedDB" in window)){
 reject(new Error("IndexedDB is not supported."));
@@ -1034,9 +1006,9 @@ reject(request.error);
 }
 
 function saveConversation(role,content){
-if(!db)return Promise.resolve();
+if(!db)return;
 
-return new Promise((resolve,reject)=>{
+try{
 const transaction=db.transaction(STORE_NAME,"readwrite");
 const store=transaction.objectStore(STORE_NAME);
 
@@ -1045,16 +1017,18 @@ role,
 content,
 timestamp:Date.now()
 });
-
-transaction.oncomplete=()=>resolve();
-transaction.onerror=()=>reject(transaction.error);
-});
+}catch(e){
+console.warn("Memory save failed:",e);
+}
 }
 
 function loadConversation(){
-if(!db)return Promise.resolve([]);
-
 return new Promise((resolve,reject)=>{
+if(!db){
+resolve([]);
+return;
+}
+
 const transaction=db.transaction(STORE_NAME,"readonly");
 const store=transaction.objectStore(STORE_NAME);
 const request=store.getAll();
@@ -1064,115 +1038,145 @@ request.onerror=()=>reject(request.error);
 });
 }
 
+async function restoreConversation(){
+try{
+const records=await loadConversation();
+
+if(!records.length)return;
+
+const recent=records.slice(-30);
+
+conversation.length=0;
+
+recent.forEach(record=>{
+conversation.push({
+role:record.role,
+content:record.content
+});
+
+if(record.role==="user"){
+addMessage("user",record.content);
+}else if(record.role==="assistant"){
+addMessage("jarvis","JARVIS: "+record.content);
+lastReply=record.content;
+}
+});
+
+}catch(e){
+console.warn("Conversation restore failed:",e);
+}
+}
+
 function clearConversationMemory(){
 if(!db)return Promise.resolve();
 
 return new Promise((resolve,reject)=>{
 const transaction=db.transaction(STORE_NAME,"readwrite");
 const store=transaction.objectStore(STORE_NAME);
+const request=store.clear();
 
-store.clear();
-
-transaction.oncomplete=()=>resolve();
-transaction.onerror=()=>reject(transaction.error);
+request.onsuccess=()=>resolve();
+request.onerror=()=>reject(request.error);
 });
-}
-
-async function restoreConversation(){
-try{
-const records=await loadConversation();
-
-conversation.length=0;
-
-records.sort((a,b)=>a.timestamp-b.timestamp);
-
-records.forEach(record=>{
-if(record.role==="user"||record.role==="assistant"){
-conversation.push({
-role:record.role,
-content:record.content
-});
-}
-});
-
-const recent=conversation.slice(-30);
-conversation.length=0;
-conversation.push(...recent);
-
-for(const record of recent){
-if(record.role==="user"){
-addMessage("user",record.content);
-}else{
-addMessage("jarvis","JARVIS: "+record.content);
-}
-}
-
-}catch(error){
-console.warn("Memory restore failed:",error);
-}
 }
 
 clearMemory.addEventListener("click",async()=>{
-const confirmed=window.confirm("대화 기록을 모두 삭제할까요?");
+const confirmed=window.confirm("저장된 모든 대화 기록을 초기화할까요?");
 if(!confirmed)return;
 
 try{
 await clearConversationMemory();
 conversation.length=0;
 chat.innerHTML="";
+lastReply="";
+
 addMessage("jarvis","JARVIS: 대화 기록을 초기화했습니다.");
 status.textContent="MEMORY · CLEARED";
-}catch(error){
-status.textContent="MEMORY ERROR · "+error.message;
+}catch(e){
+console.error(e);
+jarvisReply("대화 기록을 초기화하지 못했습니다.");
 }
 });
 
-/* AI INITIALIZATION */
+/* AI ENGINE INITIALIZATION */
 
-async function startAI(){
+async function initializeAI(){
+status.textContent="AI ENGINE · INITIALIZING...";
+
 try{
-status.textContent="SYSTEM INITIALIZING · AI ENGINE";
-
-send.disabled=true;
-input.disabled=true;
-
 engine=await CreateMLCEngine(MODEL,{
 initProgressCallback:progress=>{
-const percent=Math.round((progress.progress||0)*100);
-status.textContent=
-"AI ENGINE · "+percent+"% · "+
-(progress.text||"INITIALIZING");
+if(progress&&progress.text){
+status.textContent="AI ENGINE · "+progress.text;
+}
 }
 });
 
 status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
-send.disabled=false;
-input.disabled=false;
 
-input.focus();
+if(conversation.length===0){
+jarvisReply("안녕하세요. 저는 J.A.R.V.I.S.입니다. 무엇을 도와드릴까요?");
+}
 
 }catch(error){
 console.error("AI initialization failed:",error);
-status.textContent="AI ENGINE ERROR · "+error.message;
-addMessage("jarvis",
-"JARVIS: AI 엔진을 초기화하지 못했습니다. 인터넷 연결을 확인하고 페이지를 새로고침해 주세요.");
+
+status.textContent="AI ENGINE · INITIALIZATION FAILED";
+
+addMessage(
+"jarvis",
+"JARVIS: AI 엔진을 불러오지 못했습니다. 인터넷 연결과 브라우저의 WebGPU 지원 여부를 확인해 주세요."
+);
 }
 }
 
-async function askAI(userText){
-if(!engine){
-return detectLanguage(userText)==="en"
-?"The AI engine is not ready yet. Please wait a moment."
-:"AI 엔진이 아직 준비되지 않았습니다. 잠시 기다려 주세요.";
+/* MESSAGE HANDLING */
+
+async function sendMessage(forcedText=null,isVoiceInput=false){
+const userText=String(forcedText??input.value).trim();
+
+if(!userText||busy)return;
+
+if(!forcedText)input.value="";
+
+/* Wake phrase: do not send it to the AI model. */
+if(isWakePhrase(userText)){
+if(!isVoiceInput)addMessage("user",userText);
+respondToWakePhrase();
+return;
 }
+
+addMessage("user",userText);
+saveConversation("user",userText);
+
+if(handleTimerCommand(userText))return;
+
+if(handleIntroCommand(userText))return;
+
+if(!engine){
+jarvisReply(detectLanguage(userText)==="en"
+"The AI engine is still initializing. Please wait a moment."
+:"AI 엔진이 아직 준비되지 않았습니다. 잠시 기다려 주세요.");
+return;
+}
+
+busy=true;
+send.disabled=true;
+status.textContent="AI ENGINE · PROCESSING...";
 
 const language=detectLanguage(userText);
+
+conversation.push({
+role:"user",
+content:userText
+});
+
 const messages=[
 getSystemPrompt(language),
-...conversation.slice(-20),
-{role:"user",content:userText}
+...conversation.slice(-20)
 ];
 
+try{
 const response=await engine.chat.completions.create({
 messages,
 temperature:.7,
@@ -1180,379 +1184,329 @@ top_p:.9,
 max_tokens:512
 });
 
-return response.choices?.[0]?.message?.content?.trim()
-||"죄송합니다. 응답을 생성하지 못했습니다.";
-}
-
-/* MESSAGE PROCESSING */
-
-async function processVoiceCommand(text){
-const cleaned=text.trim();
-if(!cleaned)return;
-
-if(isWakePhrase(cleaned)){
-respondToWakePhrase();
-return;
-}
-
-if(handleTimerCommand(cleaned))return;
-if(handleIntroCommand(cleaned))return;
-
-await sendMessage(cleaned);
-}
-
-async function sendMessage(forcedText=null){
-const userText=(forcedText??input.value).trim();
-
-if(!userText||busy)return;
-
-if(!forcedText)input.value="";
-
-if(handleTimerCommand(userText))return;
-if(handleIntroCommand(userText))return;
-
-busy=true;
-send.disabled=true;
-
-addMessage("user",userText);
-
-try{
-await saveConversation("user",userText);
-
-const reply=await askAI(userText);
-
-conversation.push({
-role:"user",
-content:userText
-});
+const answer=response.choices?.[0]?.message?.content?.trim()
+|| (language==="en"
+"I couldn't generate a response."
+:"답변을 생성하지 못했습니다.");
 
 conversation.push({
 role:"assistant",
-content:reply
+content:answer
 });
 
-while(conversation.length>30){
-conversation.shift();
-}
+saveConversation("assistant",answer);
 
-await saveConversation("assistant",reply);
-
-jarvisReply(reply);
+jarvisReply(answer);
 
 }catch(error){
-console.error("Message processing failed:",error);
+console.error("AI response error:",error);
 
-const message=detectLanguage(userText)==="en"
-?"I encountered an error while processing your request."
-:"요청을 처리하는 중 오류가 발생했습니다.";
+const message=language==="en"
+"I encountered an error while generating a response. Please try again."
+:"응답을 생성하는 도중 오류가 발생했습니다. 다시 시도해 주세요.";
 
 jarvisReply(message);
 
-}finally{
+}catchFinallyPlaceholder();
+}
+
+function}catchFinallyPlaceholder(){
 busy=false;
 send.disabled=false;
-input.focus();
-}
+status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
 }
 
 send.addEventListener("click",()=>sendMessage());
 
 input.addEventListener("keydown",event=>{
-if(event.key==="Enter"&&!event.shiftKey){
+if(event.key==="Enter"){
 event.preventDefault();
 sendMessage();
 }
 });
 
-/* VOICE OUTPUT BUTTON */
-
 voice.addEventListener("click",()=>{
-if(!lastReply)return;
-speak(lastReply);
+if(lastReply)speak(lastReply);
 });
 
-/* MEMORY AND AI BOOT */
+stopVoice.addEventListener("click",()=>{
+if(synth)synth.cancel();
+});
 
-async function initializeJarvis(){
-try{
-await openMemoryDB();
-await restoreConversation();
-}catch(error){
-console.warn("Memory unavailable:",error);
-}
+input.addEventListener("focus",()=>{
+setTimeout(()=>{
+input.scrollIntoView({block:"nearest",behavior:"smooth"});
+},250);
+});
 
-setupRecognition();
-await startAI();
-}
+/* LAB NAVIGATION */
 
-initializeJarvis();
-/* ==========================================
-   J.A.R.V.I.S. LAB
-========================================== */
+const homeView=$("homeView");
+const labView=$("labView");
+
+$("enterLab").addEventListener("click",()=>{
+homeView.style.display="none";
+labView.style.display="block";
+
+initialize3D();
+
+$("labPlaceholder").style.display=
+objects.length?"none":"grid";
+
+$("labStatus").textContent="LAB SYSTEM · ACTIVE";
+});
+
+$("exitLab").addEventListener("click",()=>{
+stopHandTracking();
+
+labView.style.display="none";
+homeView.style.display="block";
+
+status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
+});
+
+/* THREE.JS LAB */
 
 let THREE=null;
 let scene=null;
 let camera3D=null;
 let renderer=null;
+let raycaster=null;
+let pointerVector=null;
 let animationFrame=null;
-let initializing3D=null;
 
 let objects=[];
 let selectedObject=null;
-let isDragging=false;
-let dragPointer=null;
-let pointerDownTime=0;
+let objectCounter=0;
 
-let hands=null;
-let cameraStream=null;
-let handCamera=null;
-let handTracking=false;
-let lastHandPosition=null;
-let fistPaused=false;
-
-let scanCanvas=null;
-let scanContext=null;
-
-const labView=$("labView");
-const homeView=$("homeView");
-const labStage=$("labStage")||$("threeContainer")||$("canvasContainer");
+let labInitialized=false;
+let objectPaused=false;
 
 const shapeColors={
 sphere:0x55eaff,
-cube:0x36cfff,
-pyramid:0x8c9eff,
-torus:0x55ffd0
+cube:0x18bfff,
+pyramid:0x8c7cff,
+torus:0x43ffd1,
+scan:0x75faff
 };
 
+let handHoverTarget=null;
+let handHoverStartedAt=0;
+let handDraggingObject=null;
+
+const HAND_DWELL_MS=3000;
+
+function updateObjectCount(){
+$("objectCount").textContent="OBJECTS · "+objects.length;
+}
+
+function updateSelectedObject(){
+if(!selectedObject){
+$("selectedObject").textContent="SELECTED OBJECT · NONE";
+return;
+}
+
+$("selectedObject").textContent=
+"SELECTED OBJECT · "+selectedObject.userData.label;
+}
+
 function labMessage(message){
-const statusElement=$("labStatus");
-const handElement=$("handStatus");
-
-if(statusElement)statusElement.textContent=message;
-if(handElement)handElement.textContent=message;
+$("handStatus").textContent=message;
+$("labStatus").textContent=message;
 }
 
-function updateObjectUI(){
-const countElement=$("objectCount");
-const modeElement=$("labMode");
-const selectedElement=$("selectedObject");
-
-if(countElement){
-countElement.textContent="OBJECTS · "+objects.length;
+function initialize3D(){
+if(labInitialized)return;
+if(!window.THREE){
+loadThreeJS();
+return;
 }
 
-if(modeElement){
-modeElement.textContent=fistPaused
-?"SYSTEM · PAUSED"
-:"SYSTEM · ACTIVE";
-}
+THREE=window.THREE;
 
-if(selectedElement){
-selectedElement.textContent=selectedObject
-?"SELECTED · "+selectedObject.userData.shape.toUpperCase()
-:"SELECTED · NONE";
-}
-}
+const stage=$("labStage");
+const width=stage.clientWidth;
+const height=stage.clientHeight;
 
-function openLab(){
-homeView.classList.add("hidden");
-homeView.style.display="none";
-
-labView.classList.remove("hidden");
-labView.style.display="block";
-
-labMessage("LAB SYSTEM · INITIALIZING");
-
-if(!renderer&&!initializing3D){
-initializing3D=initialize3D()
-.finally(()=>{
-initializing3D=null;
-});
-}else{
-requestAnimationFrame(resizeLab3D);
-}
-
-updateObjectUI();
-}
-
-function closeLab(){
-stopHandTracking();
-
-labView.classList.add("hidden");
-labView.style.display="none";
-
-homeView.classList.remove("hidden");
-homeView.style.display="block";
-
-status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
-}
-
-async function initialize3D(){
-try{
-const THREE_MODULE=await import(
-"https://esm.sh/three@0.160.0"
-);
-
-THREE=THREE_MODULE;
-
-if(!labStage){
-throw new Error("LAB stage element not found.");
-}
+if(width<=0||height<=0)return;
 
 scene=new THREE.Scene();
-scene.background=new THREE.Color(0x030b14);
+scene.background=null;
 
 camera3D=new THREE.PerspectiveCamera(
-55,
-1,
-0.1,
-1000
+45,
+width/height,
+.1,
+100
 );
 
 camera3D.position.set(0,0,9);
 
 renderer=new THREE.WebGLRenderer({
 antialias:true,
-alpha:true
+alpha:true,
+powerPreference:"high-performance"
 });
 
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
-renderer.setSize(
-Math.max(labStage.clientWidth,1),
-Math.max(labStage.clientHeight,1)
-);
+renderer.setSize(width,height);
+renderer.setClearColor(0x000000,0);
 
-renderer.outputColorSpace=THREE.SRGBColorSpace;
-
-renderer.domElement.id="jarvis3DCanvas";
 renderer.domElement.style.width="100%";
 renderer.domElement.style.height="100%";
 renderer.domElement.style.display="block";
-renderer.domElement.style.touchAction="none";
 
-labStage.appendChild(renderer.domElement);
+const canvasHost=$("lab3d")||stage;
+canvasHost.appendChild(renderer.domElement);
 
-const ambient=new THREE.AmbientLight(0x9adfff,1.5);
-scene.add(ambient);
+scene.add(new THREE.AmbientLight(0xffffff,.8));
 
-const pointLight=new THREE.PointLight(0x55ddff,3,30);
-pointLight.position.set(3,4,6);
-scene.add(pointLight);
+const light=new THREE.PointLight(0x55eaff,2,30);
+light.position.set(3,4,6);
+scene.add(light);
 
-const secondLight=new THREE.PointLight(0x287aff,2,30);
-secondLight.position.set(-4,-3,4);
-scene.add(secondLight);
+const light2=new THREE.PointLight(0x2288ff,1.5,30);
+light2.position.set(-4,-3,3);
+scene.add(light2);
 
-scene.add(new THREE.GridHelper(20,30,0x174b68,0x102d40));
+raycaster=new THREE.Raycaster();
+pointerVector=new THREE.Vector2();
 
-renderer.domElement.addEventListener(
-"pointerdown",
-onLabPointerDown
-);
+labInitialized=true;
 
-renderer.domElement.addEventListener(
-"pointermove",
-onLabPointerMove
-);
+animate3D();
 
-renderer.domElement.addEventListener(
-"pointerup",
-onLabPointerUp
-);
+window.addEventListener("resize",resize3D);
 
-renderer.domElement.addEventListener(
-"pointercancel",
-onLabPointerUp
-);
+$("labPlaceholder").style.display=
+objects.length?"none":"grid";
 
-createShape("sphere");
-
-resizeLab3D();
-animateLab();
-
-labMessage("LAB SYSTEM · ONLINE");
-
-}catch(error){
-console.error("LAB initialization failed:",error);
-labMessage("LAB ERROR · "+error.message);
-}
+$("labStatus").textContent="3D ENGINE · ONLINE";
 }
 
-function resizeLab3D(){
-if(!renderer||!camera3D||!labStage)return;
+function loadThreeJS(){
+if(window.THREE){
+initialize3D();
+return;
+}
 
-const width=Math.max(labStage.clientWidth,1);
-const height=Math.max(labStage.clientHeight,1);
+const script=document.createElement("script");
+script.src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js";
+
+script.onload=()=>{
+initialize3D();
+};
+
+script.onerror=()=>{
+$("labStatus").textContent="3D ENGINE · LOAD FAILED";
+};
+
+document.head.appendChild(script);
+}
+
+function resize3D(){
+if(!renderer||!camera3D)return;
+
+const stage=$("labStage");
+const width=stage.clientWidth;
+const height=stage.clientHeight;
+
+if(width<=0||height<=0)return;
 
 camera3D.aspect=width/height;
 camera3D.updateProjectionMatrix();
-
 renderer.setSize(width,height);
 }
 
-window.addEventListener("resize",resizeLab3D);
+function animate3D(){
+if(!renderer||!scene||!camera3D)return;
 
-function createGeometry(type){
-switch(type){
-case "cube":
-return new THREE.BoxGeometry(1.5,1.5,1.5);
+animationFrame=requestAnimationFrame(animate3D);
 
-case "pyramid":
-return new THREE.ConeGeometry(1,1.8,4);
+if(!objectPaused){
+objects.forEach(object=>{
+if(object===selectedObject&&handDraggingObject===object)return;
 
-case "torus":
-return new THREE.TorusGeometry(1,.35,16,80);
-
-case "sphere":
-default:
-return new THREE.SphereGeometry(1,48,48);
+object.rotation.x+=object.userData.rotationSpeedX||0;
+object.rotation.y+=object.userData.rotationSpeedY||0;
+});
 }
+
+renderer.render(scene,camera3D);
 }
+
+/* SHAPE CREATION */
 
 function createShape(type){
-if(!THREE||!scene)return;
+if(!labInitialized){
+initialize3D();
+}
 
-if(!shapeColors[type])return;
+if(!THREE||!scene){
+$("labStatus").textContent="3D ENGINE · INITIALIZING";
+return;
+}
 
-const geometry=createGeometry(type);
+let geometry;
+
+switch(type){
+case "sphere":
+geometry=new THREE.SphereGeometry(1,40,32);
+break;
+
+case "cube":
+geometry=new THREE.BoxGeometry(1.7,1.7,1.7);
+break;
+
+case "pyramid":
+geometry=new THREE.ConeGeometry(1.2,1.8,4);
+break;
+
+case "torus":
+geometry=new THREE.TorusGeometry(.85,.28,20,80);
+break;
+
+default:
+return;
+}
 
 const material=new THREE.MeshStandardMaterial({
 color:shapeColors[type],
-metalness:.65,
-roughness:.22,
-transparent:true,
-opacity:.92,
+metalness:.35,
+roughness:.3,
+transparent:false,
+opacity:1,
 emissive:shapeColors[type],
-emissiveIntensity:.12
+emissiveIntensity:.18
 });
 
 const mesh=new THREE.Mesh(geometry,material);
 
-mesh.userData.shape=type;
-mesh.userData.rotationSpeed={
-x:(Math.random()-.5)*.012,
-y:(Math.random()-.5)*.018,
-z:(Math.random()-.5)*.008
-};
-
-const index=objects.length;
-
 mesh.position.set(
-(index%3-1)*2,
-Math.floor(index/3)*1.7,
+(Math.random()-.5)*2.5,
+(Math.random()-.5)*1.7,
 0
 );
+
+mesh.userData={
+id:++objectCounter,
+type,
+label:type.toUpperCase()+" "+objectCounter,
+rotationSpeedX:.004+Math.random()*.008,
+rotationSpeedY:.006+Math.random()*.01,
+isHologram:false
+};
 
 scene.add(mesh);
 objects.push(mesh);
 
 selectObject(mesh);
-updateObjectUI();
 
-const placeholder=$("labPlaceholder");
-if(placeholder)placeholder.style.display="none";
+$("labPlaceholder").style.display="none";
 
-labMessage(type.toUpperCase()+" · CREATED");
+updateObjectCount();
+
+$("labStatus").textContent="OBJECT CREATED · "+mesh.userData.label;
 }
 
 function disposeObject(object){
@@ -1560,227 +1514,430 @@ if(!object)return;
 
 scene.remove(object);
 
-object.traverse(child=>{
-if(child.geometry)child.geometry.dispose();
+if(object.geometry)object.geometry.dispose();
 
-if(child.material){
-if(Array.isArray(child.material)){
-child.material.forEach(material=>material.dispose());
+if(object.material){
+if(Array.isArray(object.material)){
+object.material.forEach(material=>material.dispose());
 }else{
-child.material.dispose();
+object.material.dispose();
 }
 }
-});
-}
 
-function deleteSelected(){
-if(!selectedObject){
-labMessage("NO OBJECT SELECTED");
-return;
-}
+objects=objects.filter(item=>item!==object);
 
-const target=selectedObject;
+if(selectedObject===object)selectedObject=null;
+if(handHoverTarget===object)handHoverTarget=null;
+if(handDraggingObject===object)handDraggingObject=null;
 
-objects=objects.filter(object=>object!==target);
-disposeObject(target);
-
-selectedObject=null;
+updateObjectCount();
+updateSelectedObject();
 
 if(objects.length===0){
-const placeholder=$("labPlaceholder");
-if(placeholder)placeholder.style.display="block";
+$("labPlaceholder").style.display="grid";
 }
-
-updateObjectUI();
-labMessage("OBJECT DELETED");
-}
-
-function resetShapes(){
-objects.forEach(disposeObject);
-objects=[];
-selectedObject=null;
-
-const placeholder=$("labPlaceholder");
-if(placeholder)placeholder.style.display="none";
-
-createShape("sphere");
-
-labMessage("LAB RESET · COMPLETE");
 }
 
 function selectObject(object){
 if(!object)return;
 
-if(selectedObject){
-selectedObject.material.emissiveIntensity=.12;
+if(selectedObject&&selectedObject!==object){
+const oldMaterial=selectedObject.material;
+
+if(oldMaterial&&!Array.isArray(oldMaterial)&&oldMaterial.emissive){
+oldMaterial.emissiveIntensity=.18;
+}
 }
 
 selectedObject=object;
-selectedObject.material.emissiveIntensity=.65;
 
-updateObjectUI();
+const material=object.material;
+if(material&&!Array.isArray(material)&&material.emissive){
+material.emissiveIntensity=.65;
 }
+
+updateSelectedObject();
+
+$("labStatus").textContent="OBJECT SELECTED · "+object.userData.label;
+}
+
+function deleteSelectedObject(){
+if(!selectedObject){
+labMessage("DELETE FAILED · NO OBJECT SELECTED");
+return;
+}
+
+const target=selectedObject;
+disposeObject(target);
+
+labMessage("OBJECT DELETED");
+}
+
+function resetAllObjects(){
+objects.slice().forEach(object=>disposeObject(object));
+
+selectedObject=null;
+handHoverTarget=null;
+handDraggingObject=null;
+
+updateObjectCount();
+updateSelectedObject();
+
+$("labPlaceholder").style.display="grid";
+
+labMessage("ALL OBJECTS CLEARED");
+}
+
+document.querySelectorAll("[data-shape]").forEach(button=>{
+button.addEventListener("click",()=>{
+const type=button.dataset.shape;
+
+document.querySelectorAll("[data-shape]").forEach(item=>{
+item.classList.remove("selected");
+});
+
+button.classList.add("selected");
+createShape(type);
+});
+});
+
+$("deleteShape").addEventListener("click",deleteSelectedObject);
+$("resetShapes").addEventListener("click",resetAllObjects);
+
+/* TOUCH OBJECT SELECTION */
 
 function getObjectAtScreen(x,y){
-if(!renderer||!camera3D)return null;
+if(!renderer||!camera3D||!raycaster||objects.length===0)return null;
 
 const rect=renderer.domElement.getBoundingClientRect();
 
-const mouse=new THREE.Vector2(
-((x-rect.left)/rect.width)*2-1,
--((y-rect.top)/rect.height)*2+1
-);
+if(rect.width<=0||rect.height<=0)return null;
 
-const raycaster=new THREE.Raycaster();
-raycaster.setFromCamera(mouse,camera3D);
+pointerVector.x=((x-rect.left)/rect.width)*2-1;
+pointerVector.y=-((y-rect.top)/rect.height)*2+1;
 
-const hits=raycaster.intersectObjects(objects,false);
+raycaster.setFromCamera(pointerVector,camera3D);
 
-return hits.length?hits[0].object:null;
+const intersections=raycaster.intersectObjects(objects,false);
+
+return intersections.length?intersections[0].object:null;
 }
 
-function screenToWorld(x,y){
+function screenToWorld(x,y,targetZ=0){
 const rect=renderer.domElement.getBoundingClientRect();
 
-const normalizedX=((x-rect.left)/rect.width)*2-1;
-const normalizedY=-((y-rect.top)/rect.height)*2+1;
+pointerVector.x=((x-rect.left)/rect.width)*2-1;
+pointerVector.y=-((y-rect.top)/rect.height)*2+1;
 
 const vector=new THREE.Vector3(
-normalizedX,
-normalizedY,
+pointerVector.x,
+pointerVector.y,
 .5
 );
 
 vector.unproject(camera3D);
 
 const direction=vector.sub(camera3D.position).normalize();
-const distance=-camera3D.position.z/direction.z;
 
-return camera3D.position.clone().add(
-direction.multiplyScalar(distance)
-);
+const distance=(targetZ-camera3D.position.z)/direction.z;
+
+return camera3D.position.clone().add(direction.multiplyScalar(distance));
 }
 
-function onLabPointerDown(event){
-if(!renderer)return;
+rendererTouchSetupPlaceholder();
 
-event.preventDefault();
+function rendererTouchSetupPlaceholder(){
+const stage=$("labStage");
 
-pointerDownTime=Date.now();
+stage.addEventListener("pointerdown",event=>{
+if(!labInitialized||!renderer)return;
+if(event.pointerType==="mouse"&&event.button!==0)return;
 
 const target=getObjectAtScreen(event.clientX,event.clientY);
 
 if(target){
 selectObject(target);
-isDragging=true;
-dragPointer=event.pointerId;
+handDraggingObject=null;
+stage.setPointerCapture?.(event.pointerId);
+}
+});
 
-try{
-renderer.domElement.setPointerCapture(event.pointerId);
-}catch(e){}
+stage.addEventListener("pointermove",event=>{
+if(!labInitialized||!renderer)return;
+if(event.pointerType==="touch"||event.pointerType==="pen"){
+const target=getObjectAtScreen(event.clientX,event.clientY);
+if(target)selectObject(target);
+}
+});
+}
+
+/* HAND TRACKING VARIABLES */
+
+let hands=null;
+let cameraStream=null;
+let handTracking=false;
+let handCamera=null;
+
+function isFingerExtended(landmarks,tip,pip){
+return landmarks[tip].y<landmarks[pip].y;
+}
+
+function isClosedFist(landmarks){
+const fingers=[
+[8,6],
+[12,10],
+[16,14],
+[20,18]
+];
+
+let folded=0;
+
+fingers.forEach(([tip,pip])=>{
+if(landmarks[tip].y>landmarks[pip].y)folded++;
+});
+
+return folded>=3;
+}
+
+function isOpenPalm(landmarks){
+const fingers=[
+[8,6],
+[12,10],
+[16,14],
+[20,18]
+];
+
+let extended=0;
+
+fingers.forEach(([tip,pip])=>{
+if(landmarks[tip].y<landmarks[pip].y)extended++;
+});
+
+return extended>=4;
+}
+
+function isIndexExtended(landmarks){
+return isFingerExtended(landmarks,8,6);
+}
+
+function resetHandSelection(){
+handHoverTarget=null;
+handHoverStartedAt=0;
+handDraggingObject=null;
+
+$("handPointer").classList.remove("locking");
+}
+
+function updateHandPointer(x,y){
+const pointer=$("handPointer");
+const stage=$("labStage");
+const rect=stage.getBoundingClientRect();
+
+pointer.style.left=(x-rect.left)+"px";
+pointer.style.top=(y-rect.top)+"px";
+pointer.style.display="block";
+}
+
+function onHandResults(results){
+if(!handTracking)return;
+
+const pointer=$("handPointer");
+const landmarks=results.multiHandLandmarks?.[0];
+
+if(!landmarks){
+resetHandSelection();
+pointer.style.display="none";
+labMessage("HAND TRACKING · SEARCHING");
+return;
+}
+
+const index=landmarks[8];
+const middle=landmarks[12];
+const wrist=landmarks[0];
+
+const stageRect=$("labStage").getBoundingClientRect();
+
+/* CLOSED FIST · PAUSE */
+
+if(isClosedFist(landmarks)){
+resetHandSelection();
+
+pointer.style.display="none";
+objectPaused=true;
+
+labMessage("GESTURE · CLOSED FIST · ALL OBJECTS PAUSED");
+return;
+}
+
+/* OPEN PALM · RESUME */
+
+if(isOpenPalm(landmarks)){
+resetHandSelection();
+
+pointer.style.display="none";
+objectPaused=false;
+
+labMessage("GESTURE · OPEN PALM · ALL OBJECTS RESUMED");
+return;
+}
+
+/* INDEX POINTER */
+
+if(!isIndexExtended(landmarks)){
+resetHandSelection();
+pointer.style.display="none";
+labMessage("HAND TRACKING · INDEX FINGER REQUIRED");
+return;
+}
+
+const x=stageRect.left+(1-index.x)*stageRect.width;
+const y=stageRect.top+index.y*stageRect.height;
+
+updateHandPointer(x,y);
+
+/* SELECTED OBJECT FOLLOWS INDEX */
+
+if(handDraggingObject){
+const world=screenToWorld(x,y,handDraggingObject.position.z);
+
+handDraggingObject.position.x=world.x;
+handDraggingObject.position.y=world.y;
+
+labMessage("OBJECT CONTROL · "+handDraggingObject.userData.label);
+return;
+}
+
+/* 3-SECOND DWELL SELECTION */
+
+const target=getObjectAtScreen(x,y);
+
+if(!target){
+handHoverTarget=null;
+handHoverStartedAt=0;
+pointer.classList.remove("locking");
+
+labMessage("HAND POINTER · READY");
+return;
+}
+
+if(handHoverTarget!==target){
+handHoverTarget=target;
+handHoverStartedAt=Date.now();
+
+pointer.classList.add("locking");
+
+labMessage("LOCKING TARGET · 3.0 SEC");
+return;
+}
+
+const elapsed=Date.now()-handHoverStartedAt;
+const remaining=Math.max(0,(HAND_DWELL_MS-elapsed)/1000);
+
+if(elapsed<HAND_DWELL_MS){
+labMessage("LOCKING TARGET · "+remaining.toFixed(1)+" SEC");
+return;
+}
+
+selectObject(target);
+handDraggingObject=target;
+
+const world=screenToWorld(x,y,target.position.z);
+
+target.position.x=world.x;
+target.position.y=world.y;
+
+pointer.classList.remove("locking");
+
+labMessage("TARGET LOCKED · OBJECT CONTROL ACTIVE");
+}
+
+/* TWO-FINGER PINCH SCALING */
+
+let pinchObject=null;
+let pinchStartDistance=0;
+let pinchStartScale=null;
+
+function distanceBetweenPoints(a,b){
+const dx=a.x-b.x;
+const dy=a.y-b.y;
+return Math.sqrt(dx*dx+dy*dy);
+}
+
+function handlePinch(landmarks){
+if(!landmarks||landmarks.length<21)return;
+
+const thumb=landmarks[4];
+const index=landmarks[8];
+
+const distance=distanceBetweenPoints(thumb,index);
+
+if(distance<.12){
+if(!pinchObject&&selectedObject){
+pinchObject=selectedObject;
+pinchStartDistance=distance;
+pinchStartScale=selectedObject.scale.clone();
+}
+
+if(pinchObject&&pinchStartDistance>0){
+const factor=Math.max(.25,Math.min(3,distance/pinchStartDistance));
+
+pinchObject.scale.set(
+pinchStartScale.x*factor,
+pinchStartScale.y*factor,
+pinchStartScale.z*factor
+);
+
+labMessage("PINCH CONTROL · SCALE "+factor.toFixed(2)+"X");
+}
 }else{
-isDragging=false;
-dragPointer=null;
+pinchObject=null;
+pinchStartDistance=0;
+pinchStartScale=null;
 }
 }
 
-function onLabPointerMove(event){
-if(!isDragging||!selectedObject)return;
-if(dragPointer!==event.pointerId)return;
+/* HAND RESULTS WRAPPER */
 
-event.preventDefault();
+const originalOnHandResults=onHandResults;
 
-const position=screenToWorld(
-event.clientX,
-event.clientY
-);
+function processHandResults(results){
+originalOnHandResults(results);
 
-selectedObject.position.x=position.x;
-selectedObject.position.y=position.y;
-}
+const landmarks=results.multiHandLandmarks?.[0];
 
-function onLabPointerUp(event){
-if(dragPointer!==null&&renderer){
-try{
-renderer.domElement.releasePointerCapture(dragPointer);
-}catch(e){}
-}
-
-isDragging=false;
-dragPointer=null;
-}
-
-function animateLab(){
-if(!renderer||!scene||!camera3D)return;
-
-animationFrame=requestAnimationFrame(animateLab);
-
-if(!fistPaused){
-objects.forEach(object=>{
-if(object===selectedObject&&isDragging)return;
-
-const speed=object.userData.rotationSpeed;
-
-object.rotation.x+=speed.x;
-object.rotation.y+=speed.y;
-object.rotation.z+=speed.z;
-});
-}
-
-renderer.render(scene,camera3D);
-}
-
-/* ==========================================
-   HAND TRACKING
-========================================== */
-
-function loadExternalScript(url){
-return new Promise((resolve,reject)=>{
-const existing=[...document.scripts].find(
-script=>script.src===url
-);
-
-if(existing){
-if(existing.dataset.loaded==="true"){
-resolve();
+if(!landmarks){
+pinchObject=null;
+pinchStartDistance=0;
+pinchStartScale=null;
 return;
 }
 
-existing.addEventListener("load",resolve,{once:true});
-existing.addEventListener("error",reject,{once:true});
+if(isClosedFist(landmarks)||isOpenPalm(landmarks)){
+pinchObject=null;
+pinchStartDistance=0;
+pinchStartScale=null;
 return;
 }
 
-const script=document.createElement("script");
-script.src=url;
-script.async=true;
-
-script.onload=()=>{
-script.dataset.loaded="true";
-resolve();
-};
-
-script.onerror=()=>reject(
-new Error("Failed to load: "+url)
-);
-
-document.head.appendChild(script);
-});
+handlePinch(landmarks);
 }
+
+/* CAMERA AND MEDIAPIPE INITIALIZATION */
 
 async function startHandTracking(){
 if(handTracking)return;
 
+if(!navigator.mediaDevices?.getUserMedia){
+labMessage("CAMERA ERROR · HTTPS OR LOCALHOST REQUIRED");
+return;
+}
+
 try{
 labMessage("CAMERA · REQUESTING PERMISSION");
 
-if(!navigator.mediaDevices?.getUserMedia){
-throw new Error("Camera API is unavailable.");
-}
-
 cameraStream=await navigator.mediaDevices.getUserMedia({
 video:{
-facingMode:"user",
+facingMode:"environment",
 width:{ideal:1280},
 height:{ideal:720}
 },
@@ -1788,31 +1945,17 @@ audio:false
 });
 
 const video=$("cameraVideo");
-
-if(!video){
-throw new Error("Camera video element not found.");
-}
-
 video.srcObject=cameraStream;
 video.style.display="block";
-video.playsInline=true;
-video.muted=true;
 
 await video.play();
 
-labMessage("HAND TRACKING · LOADING");
-
-await loadExternalScript(
-"https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"
-);
-
 if(!window.Hands){
-throw new Error("MediaPipe Hands failed to load.");
+await loadMediaPipe();
 }
 
 hands=new window.Hands({
-locateFile:file=>
-"https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+file
+locateFile:file=>"https://cdn.jsdelivr.net/npm/@mediapipe/hands/"+file
 });
 
 hands.setOptions({
@@ -1822,46 +1965,76 @@ minDetectionConfidence:.65,
 minTrackingConfidence:.65
 });
 
-hands.onResults(onHandResults);
+hands.onResults(processHandResults);
+
+handCamera=new window.Camera(video,{
+onFrame:async()=>{
+if(hands&&handTracking){
+await hands.send({image:video});
+}
+},
+width:1280,
+height:720
+});
 
 handTracking=true;
 
-const processFrame=async()=>{
-if(!handTracking||!video||video.readyState<2)return;
+$("scanObject").disabled=false;
+$("startCamera").disabled=true;
+$("stopCamera").disabled=false;
 
-try{
-await hands.send({image:video});
-}catch(error){
-console.warn("Hand frame error:",error);
-}
-};
+await handCamera.start();
 
-const frameLoop=async()=>{
-if(!handTracking)return;
+$("labPlaceholder").style.display="none";
 
-await processFrame();
-
-if(handTracking){
-handCamera=requestAnimationFrame(frameLoop);
-}
-};
-
-frameLoop();
-
-labMessage("HAND TRACKING · ACTIVE");
+labMessage("CAMERA ONLINE · HAND TRACKING ACTIVE");
 
 }catch(error){
-console.error("Camera startup failed:",error);
-labMessage("CAMERA ERROR · "+error.message);
+console.error("Camera initialization failed:",error);
+
 stopHandTracking();
+
+labMessage("CAMERA ERROR · "+(error.message||"INITIALIZATION FAILED"));
 }
+}
+
+function loadMediaPipe(){
+return new Promise((resolve,reject)=>{
+if(window.Hands&&window.Camera){
+resolve();
+return;
+}
+
+let loaded=0;
+
+const scripts=[
+"https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js",
+"https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"
+];
+
+scripts.forEach(src=>{
+const script=document.createElement("script");
+script.src=src;
+
+script.onload=()=>{
+loaded++;
+if(loaded===scripts.length)resolve();
+};
+
+script.onerror=()=>{
+reject(new Error("MediaPipe script load failed."));
+};
+
+document.head.appendChild(script);
+});
+});
 }
 
 function stopHandTracking(){
 handTracking=false;
 
 if(handCamera){
-cancelAnimationFrame(handCamera);
+try{handCamera.stop();}catch(e){}
 handCamera=null;
 }
 
@@ -1878,246 +2051,229 @@ video.srcObject=null;
 video.style.display="none";
 }
 
-if(hands){
-try{
-hands.close();
-}catch(e){}
 hands=null;
+
+resetHandSelection();
+
+$("handPointer").style.display="none";
+
+$("scanObject").disabled=true;
+$("startCamera").disabled=false;
+$("stopCamera").disabled=true;
+
+labMessage("CAMERA OFFLINE · HAND TRACKING STOPPED");
 }
 
-lastHandPosition=null;
-isDragging=false;
-dragPointer=null;
+$("startCamera").addEventListener("click",startHandTracking);
+$("stopCamera").addEventListener("click",stopHandTracking);
 
-labMessage("HAND TRACKING · STOPPED");
-}
-
-function isFingerExtended(landmarks,tip,pip){
-return landmarks[tip].y<landmarks[pip].y;
-}
-
-function onHandResults(results){
-if(!handTracking)return;
-
-const landmarks=results.multiHandLandmarks?.[0];
-
-if(!landmarks){
-lastHandPosition=null;
-return;
-}
-
-const indexTip=landmarks[8];
-const indexExtended=isFingerExtended(landmarks,8,6);
-const middleExtended=isFingerExtended(landmarks,12,10);
-const ringExtended=isFingerExtended(landmarks,16,14);
-const pinkyExtended=isFingerExtended(landmarks,20,18);
-
-const openPalm=
-indexExtended&&middleExtended&&ringExtended&&pinkyExtended;
-
-const closedFist=
-!indexExtended&&!middleExtended&&!ringExtended&&!pinkyExtended;
-
-if(closedFist){
-if(!fistPaused){
-fistPaused=true;
-updateObjectUI();
-labMessage("GESTURE · PAUSED");
-}
-return;
-}
-
-if(openPalm){
-if(fistPaused){
-fistPaused=false;
-updateObjectUI();
-labMessage("GESTURE · RESUMED");
-}
-return;
-}
-
-if(!indexExtended)return;
-
-const stage=renderer?.domElement;
-if(!stage)return;
-
-const rect=stage.getBoundingClientRect();
-
-const x=rect.left+(1-indexTip.x)*rect.width;
-const y=rect.top+indexTip.y*rect.height;
-
-const pointer=document.getElementById("handPointer");
-
-if(pointer){
-pointer.style.display="block";
-pointer.style.left=(x-rect.left)+"px";
-pointer.style.top=(y-rect.top)+"px";
-}
-
-const target=getObjectAtScreen(x,y);
-
-if(target){
-selectObject(target);
-selectedObject.position.copy(screenToWorld(x,y));
-lastHandPosition={x,y};
-}else{
-lastHandPosition=null;
-}
-}
-
-/* ==========================================
-   TWO-FINGER PINCH SCALING
-========================================== */
-
-function scaleSelectedObject(scaleFactor){
-if(!selectedObject)return;
-
-const current=selectedObject.scale.x;
-const next=Math.max(.25,Math.min(3.5,current*scaleFactor));
-
-selectedObject.scale.setScalar(next);
-updateObjectUI();
-}
-
-/* ==========================================
-   CAMERA EDGE SCANNER
-========================================== */
+/* 2D CAMERA EDGE SCANNER */
 
 function scanCameraFrame(){
 const video=$("cameraVideo");
 
-if(!video||!video.srcObject||video.readyState<2){
-labMessage("SCAN ERROR · CAMERA NOT READY");
+if(!THREE||!scene||!video||!video.videoWidth||!video.videoHeight){
+labMessage("SCAN FAILED · CAMERA NOT READY");
 return;
 }
 
-try{
-if(!scanCanvas){
-scanCanvas=document.createElement("canvas");
-scanContext=scanCanvas.getContext("2d",{willReadFrequently:true});
+const width=480;
+const height=Math.round(width*video.videoHeight/video.videoWidth);
+
+const canvas=document.createElement("canvas");
+canvas.width=width;
+canvas.height=height;
+
+const context=canvas.getContext("2d",{
+willReadFrequently:true
+});
+
+if(!context){
+labMessage("SCAN FAILED · CANVAS UNAVAILABLE");
+return;
 }
 
-const width=320;
-const height=Math.round(
-width*(video.videoHeight/video.videoWidth)
-);
+/* Mirror the frame to match the camera preview. */
 
-scanCanvas.width=width;
-scanCanvas.height=height;
+context.save();
+context.translate(width,0);
+context.scale(-1,1);
+context.drawImage(video,0,0,width,height);
+context.restore();
 
-scanContext.drawImage(video,0,0,width,height);
+const image=context.getImageData(0,0,width,height);
+const source=image.data;
 
-const imageData=scanContext.getImageData(
-0,0,width,height
-);
+const gray=new Float32Array(width*height);
+const output=context.createImageData(width,height);
 
-const data=imageData.data;
-const gray=new Uint8ClampedArray(width*height);
-
-for(let i=0;i<gray.length;i++){
+for(let i=0;i<width*height;i++){
 const p=i*4;
-gray[i]=(
-data[p]*.299+
-data[p+1]*.587+
-data[p+2]*.114
-);
+
+gray[i]=
+source[p]*.299+
+source[p+1]*.587+
+source[p+2]*.114;
 }
 
-const output=scanContext.createImageData(width,height);
+/* Sobel edge extraction */
 
 for(let y=1;y<height-1;y++){
 for(let x=1;x<width-1;x++){
 const i=y*width+x;
 
 const gx=
--gray[i-width-1]-2*gray[i-1]-gray[i+width-1]+
-gray[i-width+1]+2*gray[i+1]+gray[i+width+1];
+-gray[i-width-1]+gray[i-width+1]
+-2*gray[i-1]+2*gray[i+1]
+-gray[i+width-1]+gray[i+width+1];
 
 const gy=
--gray[i-width-1]-2*gray[i-width]-gray[i-width+1]+
-gray[i+width-1]+2*gray[i+width]+gray[i+width+1];
+-gray[i-width-1]-2*gray[i-width]-gray[i-width+1]
++gray[i+width-1]+2*gray[i+width]+gray[i+width+1];
 
-const edge=Math.min(255,Math.sqrt(gx*gx+gy*gy)*1.5);
-
+const magnitude=Math.sqrt(gx*gx+gy*gy);
 const p=i*4;
 
-output.data[p]=65;
-output.data[p+1]=220;
+if(magnitude>35){
+output.data[p]=70;
+output.data[p+1]=235;
 output.data[p+2]=255;
-output.data[p+3]=edge>45?255:0;
+output.data[p+3]=255;
+}else{
+output.data[p]=0;
+output.data[p+1]=20;
+output.data[p+2]=35;
+output.data[p+3]=0;
 }
 }
+}
 
-scanContext.putImageData(output,0,0);
+context.putImageData(output,0,0);
 
-const texture=new THREE.CanvasTexture(scanCanvas);
-texture.colorSpace=THREE.SRGBColorSpace;
+const texture=new THREE.CanvasTexture(canvas);
+texture.needsUpdate=true;
 
-const geometry=new THREE.PlaneGeometry(3,3*(height/width));
+const geometry=new THREE.PlaneGeometry(5.5,5.5*height/width);
 
 const material=new THREE.MeshBasicMaterial({
 map:texture,
 transparent:true,
+opacity:1,
+depthWrite:false,
 side:THREE.DoubleSide,
-depthWrite:false
+toneMapped:false
 });
 
 const hologram=new THREE.Mesh(geometry,material);
 
-hologram.position.set(0,0,-1);
-hologram.userData.shape="scan";
-hologram.userData.rotationSpeed={x:0,y:0,z:0};
+hologram.position.set(0,0,1);
+
+hologram.userData={
+id:++objectCounter,
+type:"scan",
+label:"2D SCAN "+objectCounter,
+rotationSpeedX:0,
+rotationSpeedY:0,
+isHologram:true
+};
 
 scene.add(hologram);
 objects.push(hologram);
 
 selectObject(hologram);
-updateObjectUI();
+updateObjectCount();
 
-labMessage("SCAN COMPLETE · HOLOGRAM CREATED");
+$("labPlaceholder").style.display="none";
 
+labMessage("2D SCAN COMPLETE · HOLOGRAM CREATED");
+}
+
+$("scanObject").addEventListener("click",scanCameraFrame);
+
+/* TOUCH PINCH SCALE */
+
+let touchPinchStartDistance=0;
+let touchPinchStartScale=null;
+let touchPinchTarget=null;
+
+$("labStage").addEventListener("touchstart",event=>{
+if(event.touches.length!==2||!selectedObject)return;
+
+const a=event.touches[0];
+const b=event.touches[1];
+
+touchPinchStartDistance=distanceBetweenPoints(
+{x:a.clientX,y:a.clientY},
+{x:b.clientX,y:b.clientY}
+);
+
+touchPinchStartScale=selectedObject.scale.clone();
+touchPinchTarget=selectedObject;
+},{passive:true});
+
+$("labStage").addEventListener("touchmove",event=>{
+if(event.touches.length!==2||!touchPinchTarget)return;
+
+const a=event.touches[0];
+const b=event.touches[1];
+
+const currentDistance=distanceBetweenPoints(
+{x:a.clientX,y:a.clientY},
+{x:b.clientX,y:b.clientY}
+);
+
+if(touchPinchStartDistance<=0)return;
+
+const factor=Math.max(
+.25,
+Math.min(3,currentDistance/touchPinchStartDistance)
+);
+
+touchPinchTarget.scale.set(
+touchPinchStartScale.x*factor,
+touchPinchStartScale.y*factor,
+touchPinchStartScale.z*factor
+);
+
+event.preventDefault();
+},{passive:false});
+
+$("labStage").addEventListener("touchend",event=>{
+if(event.touches.length<2){
+touchPinchStartDistance=0;
+touchPinchStartScale=null;
+touchPinchTarget=null;
+}
+});
+
+/* STARTUP */
+
+async function initializeSystem(){
+status.textContent="SYSTEM INITIALIZING...";
+
+try{
+await openDatabase();
+await restoreConversation();
 }catch(error){
-console.error("Scan failed:",error);
-labMessage("SCAN ERROR · "+error.message);
-}
+console.warn("Memory initialization failed:",error);
 }
 
-/* ==========================================
-   LAB BUTTON CONNECTIONS
-========================================== */
+status.textContent="AI ENGINE · LOADING...";
+initializeAI();
 
-document.querySelectorAll("[data-shape]").forEach(button=>{
-button.addEventListener("click",()=>{
-createShape(button.dataset.shape);
-});
-});
+loadVoiceList();
 
-$("deleteShape")?.addEventListener("click",deleteSelected);
-$("resetShapes")?.addEventListener("click",resetShapes);
-
-$("startCamera")?.addEventListener("click",startHandTracking);
-$("stopCamera")?.addEventListener("click",stopHandTracking);
-
-$("scanButton")?.addEventListener("click",scanCameraFrame);
-
-$("exitLab")?.addEventListener("click",closeLab);
-$("enterLab")?.addEventListener("click",openLab);
-
-/* ==========================================
-   INITIAL UI
-========================================== */
-
-updateObjectUI();
-
-if($("cameraVideo")){
-$("cameraVideo").style.display="none";
+if(!recognition){
+recognition=createRecognition();
 }
 
-if($("handPointer")){
-$("handPointer").style.display="none";
+if(!navigator.gpu){
+console.warn("WebGPU is not available in this browser.");
 }
 
-status.textContent="SYSTEM ONLINE · JARVIS CONNECTED";
+}
+
+initializeSystem();
 
 </script>
 </body>
