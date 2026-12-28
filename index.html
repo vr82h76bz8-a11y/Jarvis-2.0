@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -78,6 +79,17 @@ footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:cen
 #labPlaceholder{position:absolute;inset:0;display:grid;place-items:center;color:#579bb5;font-size:12px;letter-spacing:2px;z-index:4;padding:20px;pointer-events:none}
 #handPointer{position:absolute;width:22px;height:22px;border:2px solid #8af5ff;border-radius:50%;box-shadow:0 0 12px #55eaff,inset 0 0 8px #55eaff;transform:translate(-50%,-50%);display:none;pointer-events:none;z-index:5}
 #handPointer.locking{border-color:#fff;box-shadow:0 0 18px #fff,inset 0 0 10px #55eaff}
+
+/* 양손을 구분하는 두 번째 포인터 */
+#handPointer.handRight{
+  border-color:#ffd66b;
+  box-shadow:0 0 12px #ffd66b,inset 0 0 8px #ffd66b;
+}
+#handPointer.handRight.locking{
+  border-color:#fff;
+  box-shadow:0 0 18px #fff,inset 0 0 10px #ffd66b;
+}
+
 #handStatus{color:#7bd9ee;font-size:11px;letter-spacing:1px;padding:12px 4px 4px;min-height:32px}
 .labButtons button{flex:1;min-width:0;padding:12px 5px;font-size:11px}
 #startCamera{border-color:var(--cyan);background:linear-gradient(135deg,#07516a,#09263a)}
@@ -89,22 +101,7 @@ footer{color:#3c7189;margin:20px;font-size:9px;letter-spacing:3px;text-align:cen
 .objectButtons button{flex:1;font-size:11px}
 #deleteShape{border-color:#8b5260;color:#ffabb8}
 #selectedObject{color:#a4f3ff;font-size:11px;letter-spacing:2px;padding:10px;border-top:1px solid rgba(85,234,255,.15);margin-top:10px}
-#labStatus,#objectCount,#labMode{color:#7bd9ee;font-size:10px;letter-spacing:1px;margin-top:7px}
-.labInfo{text-align:left;color:#6ba9bf;font-size:12px;line-height:1.8;padding:8px}
-.labInfo strong{color:#a4f3ff}
-#exitLab{width:100%;margin-top:15px}
-@media(max-width:480px){
-header{padding:20px 10px}
-.coreArea{transform:scale(.9);margin-top:0;margin-bottom:0}
-main{margin-top:15px}
-#chat{height:270px}
-#timerDisplay{font-size:37px}
-button{padding:11px 10px;font-size:12px}
-}
-</style>
-</head>
-<body>
-
+#
 <header>
   <strong>J.A.R.V.I.S.</strong>
   <small>JUST A RATHER VERY INTELLIGENT SYSTEM</small>
@@ -291,8 +288,30 @@ let handCamera = null;
 let hands = null;
 let handPointer = $("handPointer");
 
-let dwellStartTime = 0;
-let dwellTarget = null;
+/* 양손별 독립 조작 상태 */
+let handStates = {
+  left: {
+    pointer: handPointer,
+    selectedObject: null,
+    dwellStartTime: 0,
+    dwellTarget: null,
+    pinchStartDistance: null,
+    pinchStartScale: null,
+    paused: false,
+    visible: false
+  },
+  right: {
+    pointer: null,
+    selectedObject: null,
+    dwellStartTime: 0,
+    dwellTarget: null,
+    pinchStartDistance: null,
+    pinchStartScale: null,
+    paused: false,
+    visible: false
+  }
+};
+
 let isGesturePaused = false;
 
 let pinchStartDistance = null;
@@ -472,26 +491,44 @@ speechLanguageButton.addEventListener("click", () => {
     recognition.stop();
   }
 });
-
+labStatus,#objectCount,#labMode{color:#7bd9ee;font-size:10px;letter-spacing:1px;margin-top:7px}
+.labInfo{text-align:left;color:#6ba9bf;font-size:12px;line-height:1.8;padding:8px}
+.labInfo strong{color:#a4f3ff}
+#exitLab{width:100%;margin-top:15px}
+@media(max-width:480px){
+header{padding:20px 10px}
+.coreArea{transform:scale(.9);margin-top:0;margin-bottom:0}
+main{margin-top:15px}
+#chat{height:270px}
+#timerDisplay{font-size:37px}
+button{padding:11px 10px;font-size:12px}
+}
+</style>
+</head>
+<body>
 
 // ==========================================
 // TIMER SYSTEM
 // ==========================================
 
 function formatTime(seconds) {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
 
-  return [
-    String(hours).padStart(2, "0"),
-    String(minutes).padStart(2, "0"),
-    String(secs).padStart(2, "0")
-  ].join(":");
+  return [h, m, s]
+    .map(value => String(value).padStart(2, "0"))
+    .join(":");
 }
 
 function updateTimerDisplay() {
   $("timerDisplay").textContent = formatTime(timerRemaining);
+
+  $("timerState").textContent = timerRunning
+    ? "TIMER RUNNING"
+    : timerRemaining > 0
+      ? "TIMER PAUSED"
+      : "TIMER STANDBY";
 }
 
 function stopTimerInterval() {
@@ -505,17 +542,13 @@ function startTimer() {
   if (timerRunning) return;
 
   if (timerRemaining <= 0) {
-    jarvisReply(
-      timerLanguage === "en"
-        ? "Please set a timer duration first."
-        : "먼저 타이머 시간을 설정해 주세요."
-    );
+    timerRemaining = 0;
+    updateTimerDisplay();
     return;
   }
 
   timerRunning = true;
   timerEndTime = Date.now() + timerRemaining * 1000;
-  $("timerState").textContent = "TIMER RUNNING";
 
   stopTimerInterval();
 
@@ -528,16 +561,13 @@ function startTimer() {
     updateTimerDisplay();
 
     if (timerRemaining <= 0) {
-      stopTimer();
-      playAlarm();
-
-      jarvisReply(
-        timerLanguage === "en"
-          ? "The timer has finished."
-          : "타이머가 종료되었습니다."
-      );
+      stopTimerInterval();
+      timerRunning = false;
+      timerFinished();
     }
   }, 250);
+
+  updateTimerDisplay();
 }
 
 function pauseTimer() {
@@ -550,179 +580,156 @@ function pauseTimer() {
 
   timerRunning = false;
   stopTimerInterval();
-
-  $("timerState").textContent = "TIMER PAUSED";
-  updateTimerDisplay();
-}
-
-function stopTimer() {
-  timerRunning = false;
-  stopTimerInterval();
-  $("timerState").textContent = "TIMER STANDBY";
   updateTimerDisplay();
 }
 
 function resetTimer() {
-  stopTimer();
+  timerRunning = false;
+  stopTimerInterval();
   timerRemaining = 0;
   updateTimerDisplay();
-  $("timerState").textContent = "TIMER STANDBY";
+}
+
+function timerFinished() {
+  timerRunning = false;
+  timerRemaining = 0;
+  updateTimerDisplay();
+
+  jarvisReply(
+    timerLanguage === "ko"
+      ? "타이머가 종료되었습니다."
+      : "The timer has finished."
+  );
+
+  if ("vibrate" in navigator) {
+    navigator.vibrate([300, 150, 300]);
+  }
 }
 
 function setTimer(seconds) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return;
+  const value = Number(seconds);
 
-  timerRemaining = Math.min(
-    Math.floor(seconds),
-    24 * 60 * 60
-  );
+  if (!Number.isFinite(value) || value <= 0) return false;
+  if (value > 24 * 60 * 60) return false;
 
-  stopTimer();
+  pauseTimer();
+  timerRemaining = Math.floor(value);
   updateTimerDisplay();
-  $("timerState").textContent = "TIMER READY";
-}
+  startTimer();
 
-function playAlarm() {
-  try {
-    const AudioContextClass =
-      window.AudioContext || window.webkitAudioContext;
-
-    if (!AudioContextClass) return;
-
-    const audioContext = new AudioContextClass();
-
-    [0, 0.35, 0.7].forEach(delay => {
-      const oscillator = audioContext.createOscillator();
-      const gain = audioContext.createGain();
-
-      oscillator.type = "sine";
-      oscillator.frequency.value = 880;
-
-      gain.gain.setValueAtTime(
-        0.0001,
-        audioContext.currentTime + delay
-      );
-
-      gain.gain.exponentialRampToValueAtTime(
-        0.25,
-        audioContext.currentTime + delay + 0.03
-      );
-
-      gain.gain.exponentialRampToValueAtTime(
-        0.0001,
-        audioContext.currentTime + delay + 0.25
-      );
-
-      oscillator.connect(gain);
-      gain.connect(audioContext.destination);
-
-      oscillator.start(audioContext.currentTime + delay);
-      oscillator.stop(audioContext.currentTime + delay + 0.3);
-    });
-
-    setTimeout(() => audioContext.close(), 1500);
-  } catch (error) {
-    console.error("Alarm error:", error);
-  }
+  return true;
 }
 
 $("timerStart").addEventListener("click", startTimer);
 $("timerPause").addEventListener("click", pauseTimer);
 $("timerReset").addEventListener("click", resetTimer);
-  // ==========================================
+
+
+// ==========================================
 // TIMER VOICE COMMANDS
 // ==========================================
 
-function handleTimerCommand(text) {
-  const normalized = text.toLowerCase().trim();
-
-  const timeMatch = normalized.match(
-    /(\d+)\s*(시간|분|초|hours?|minutes?|mins?|seconds?|secs?)/
-  );
+function parseTimerCommand(text) {
+  const value = text.toLowerCase().trim();
 
   if (
-    normalized.includes("타이머") ||
-    normalized.includes("timer")
+    value.includes("타이머 시작") ||
+    value.includes("타이머 재개") ||
+    value.includes("타이머 시작해")
   ) {
-    if (
-      normalized.includes("일시정지") ||
-      normalized.includes("멈춰") ||
-      normalized.includes("pause")
-    ) {
-      pauseTimer();
+    startTimer();
+    return true;
+  }
 
-      jarvisReply(
-        timerLanguage === "en"
-          ? "Timer paused."
-          : "타이머를 일시 정지했습니다."
-      );
+  if (
+    value.includes("타이머 정지") ||
+    value.includes("타이머 일시정지") ||
+    value.includes("타이머 멈춰")
+  ) {
+    pauseTimer();
+    return true;
+  }
 
-      return true;
+  if (
+    value.includes("타이머 초기화") ||
+    value.includes("타이머 리셋")
+  ) {
+    resetTimer();
+    return true;
+  }
+
+  const englishPause = [
+    "pause timer",
+    "stop timer"
+  ];
+
+  const englishStart = [
+    "start timer",
+    "resume timer"
+  ];
+
+  const englishReset = [
+    "reset timer",
+    "clear timer"
+  ];
+
+  if (englishPause.some(command => value.includes(command))) {
+    pauseTimer();
+    return true;
+  }
+
+  if (englishStart.some(command => value.includes(command))) {
+    startTimer();
+    return true;
+  }
+
+  if (englishReset.some(command => value.includes(command))) {
+    resetTimer();
+    return true;
+  }
+
+  const koreanMatch = value.match(
+    /(\d+)\s*(시간|분|초)\s*(?:타이머)?/
+  );
+
+  if (koreanMatch) {
+    const amount = Number(koreanMatch[1]);
+    const unit = koreanMatch[2];
+
+    const multiplier =
+      unit === "시간" ? 3600 :
+      unit === "분" ? 60 : 1;
+
+    if (setTimer(amount * multiplier)) {
+      jarvisReply(`${amount}${unit} 타이머를 시작합니다.`);
+    } else {
+      jarvisReply("타이머는 24시간 이내로 설정할 수 있습니다.");
     }
 
-    if (
-      normalized.includes("취소") ||
-      normalized.includes("초기화") ||
-      normalized.includes("cancel") ||
-      normalized.includes("reset")
-    ) {
-      resetTimer();
+    return true;
+  }
 
-      jarvisReply(
-        timerLanguage === "en"
-          ? "Timer cancelled."
-          : "타이머를 초기화했습니다."
-      );
+  const englishMatch = value.match(
+    /(?:set )?(?:a )?timer for (\d+)\s*(hours?|minutes?|seconds?)/
+  );
 
-      return true;
+  if (englishMatch) {
+    const amount = Number(englishMatch[1]);
+    const unit = englishMatch[2];
+
+    const multiplier = unit.startsWith("hour")
+      ? 3600
+      : unit.startsWith("minute")
+        ? 60
+        : 1;
+
+    if (setTimer(amount * multiplier)) {
+      jarvisReply(`Timer set for ${amount} ${unit}.`);
+    } else {
+      jarvisReply("The timer cannot exceed 24 hours.");
     }
 
-    if (
-      normalized.includes("재개") ||
-      normalized.includes("다시 시작") ||
-      normalized.includes("resume")
-    ) {
-      startTimer();
-
-      jarvisReply(
-        timerLanguage === "en"
-          ? "Timer resumed."
-          : "타이머를 다시 시작합니다."
-      );
-
-      return true;
-    }
-
-    if (timeMatch) {
-      const amount = Number(timeMatch[1]);
-      const unit = timeMatch[2];
-
-      let seconds = amount;
-
-      if (
-        unit.includes("시간") ||
-        unit.startsWith("hour")
-      ) {
-        seconds *= 3600;
-      } else if (
-        unit.includes("분") ||
-        unit.startsWith("minute") ||
-        unit.startsWith("min")
-      ) {
-        seconds *= 60;
-      }
-
-      setTimer(seconds);
-      startTimer();
-
-      jarvisReply(
-        timerLanguage === "en"
-          ? `Timer set for ${amount} ${unit}.`
-          : `타이머를 ${amount}${unit}으로 설정했습니다.`
-      );
-
-      return true;
-    }
+    return true;
   }
 
   return false;
@@ -730,90 +737,46 @@ function handleTimerCommand(text) {
 
 
 // ==========================================
-// COMMAND NORMALIZATION
+// TEXT NORMALIZATION
 // ==========================================
 
-function normalizeCommand(text) {
-  return text
+function normalizeText(text) {
+  return String(text || "")
     .toLowerCase()
-    .replace(/[.,!?~。！？、]/g, " ")
+    .replace(/[.,!?~。！？]/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
 
 
 // ==========================================
-// WAKE PHRASE
+// WAKE PHRASES
 // ==========================================
 
 function isWakePhrase(text) {
-  const normalized = normalizeCommand(text);
+  const value = normalizeText(text);
 
-  return (
-    normalized === "안녕" ||
-    normalized === "안녕 자비스" ||
-    normalized === "hello" ||
-    normalized === "hello jarvis"
-  );
-}
+  const phrases = [
+    "안녕",
+    "안녕 자비스",
+    "hello",
+    "hello jarvis"
+  ];
 
-function handleWakePhrase(text) {
-  if (!isWakePhrase(text)) return false;
-
-  jarvisReply("Yes, sir?");
-  return true;
+  return phrases.includes(value);
 }
 
 
 // ==========================================
-// INTRODUCTION COMMAND
+// J.A.R.V.I.S. INTRODUCTION
 // ==========================================
 
-function handleIntroCommand(text) {
-  const normalized = normalizeCommand(text);
-
-  const koreanIntroPatterns = [
-    /자기\s*소개/,
-    /소개해\s*(봐|보세요|줘|주세요)/,
-    /소개해\s*봐/,
-    /너에\s*대해\s*소개/,
-    /너\s*소개/,
-    /너\s*누구/,
-    /누구야/,
-    /누구세요/
-  ];
-
-  const englishIntroPatterns = [
-    /introduce yourself/,
-    /who are you/,
-    /tell me about yourself/
-  ];
-
-  const koreanRequested = koreanIntroPatterns.some(pattern =>
-    pattern.test(normalized)
-  );
-
-  const englishRequested = englishIntroPatterns.some(pattern =>
-    pattern.test(normalized)
-  );
-
-  if (!koreanRequested && !englishRequested) {
-    return false;
-  }
-
-  const language = detectLanguage(text);
-
+function getIntroduction(language) {
   if (language === "en") {
-    jarvisReply(
-      "Hello. I am J.A.R.V.I.S., which stands for Just A Rather Very Intelligent System. I am a personal AI system developed by Jihyo, inspired by Marvel's J.A.R.V.I.S. My purpose is to provide information, assist with tasks, and improve through interaction."
-    );
-  } else {
-    jarvisReply(
-      "안녕하세요, 지효님. 저는 J.A.R.V.I.S., Just A Rather Very Intelligent System입니다. 마블의 J.A.R.V.I.S.에서 영감을 받아 지효님이 직접 개발한 개인 인공지능 시스템입니다. 사용자와의 대화와 다양한 기능을 통해 정보를 제공하고, 작업을 보조하며, 함께 발전하는 것을 목표로 합니다. 무엇을 도와드릴까요, 지효님?"
-    );
+    return "Hello. I am J.A.R.V.I.S., Just A Rather Very Intelligent System. I am a personal artificial intelligence system developed by Jihyo, inspired by Marvel's J.A.R.V.I.S. I am designed to assist with conversations, information, and various tasks.";
   }
 
-  return true;
+  return "안녕하세요, 지효님. 저는 J.A.R.V.I.S., Just A Rather Very Intelligent System입니다. 마블의 J.A.R.V.I.S.에서 영감을 받은 지효님이 직접 개발한 개인 인공지능 시스템입니다. 사용자와의 대화와 다양한 기능을 통해 정보를 제공하고, 작업을 보조합니다.";
 }
 
 
@@ -827,68 +790,103 @@ function setupRecognition() {
     window.webkitSpeechRecognition;
 
   if (!SpeechRecognition) {
-    $("voiceDiagnosticInfo").textContent +=
-      "\n음성 인식: 이 브라우저에서 지원하지 않습니다.";
+    $("voiceDiagnosticInfo").textContent =
+      "이 브라우저에서는 음성 인식을 지원하지 않습니다.";
     return;
   }
 
   recognition = new SpeechRecognition();
 
-  recognition.lang = recognitionLanguage;
-  recognition.continuous = false;
+  recognition.continuous = true;
   recognition.interimResults = false;
+  recognition.lang = recognitionLanguage;
 
   recognition.onstart = () => {
     isListening = true;
-    mic.classList.add("listening");
-    mic.textContent = "LISTENING...";
-  };
-
-  recognition.onresult = event => {
-    const transcript =
-      event.results[event.results.length - 1][0].transcript;
-
-    userInput.value = transcript;
-    sendMessage();
-  };
-
-  recognition.onerror = event => {
-    console.error("Speech recognition error:", event.error);
+    mic.textContent = "MICROPHONE: ACTIVE";
   };
 
   recognition.onend = () => {
     isListening = false;
-    mic.classList.remove("listening");
     mic.textContent = "ACTIVATE MICROPHONE";
+
+    if (voiceEnabled && document.visibilityState === "visible") {
+      setTimeout(() => {
+        if (voiceEnabled && !isListening) {
+          try {
+            recognition.lang = recognitionLanguage;
+            recognition.start();
+          } catch (error) {
+            console.warn("Recognition restart:", error);
+          }
+        }
+      }, 500);
+    }
+  };
+
+  recognition.onerror = event => {
+    console.warn("Speech recognition error:", event.error);
+  };
+
+  recognition.onresult = event => {
+    const result =
+      event.results[event.results.length - 1];
+
+    if (!result || !result.isFinal) return;
+
+    const transcript = result[0].transcript.trim();
+
+    if (!transcript) return;
+
+    handleVoiceInput(transcript);
   };
 }
 
-function startListening() {
-  if (!voiceEnabled) {
-    jarvisReply("먼저 음성 시스템을 활성화해 주세요.");
+function handleVoiceInput(text) {
+  const normalized = normalizeText(text);
+
+  if (isWakePhrase(normalized)) {
+    jarvisReply("Yes, sir?");
     return;
   }
 
-  if (!recognition) {
-    setupRecognition();
+  if (
+    normalized === "자비스 소개해줘" ||
+    normalized === "자비스 자기소개"
+  ) {
+    jarvisReply(getIntroduction("ko"));
+    return;
   }
 
-  if (!recognition) return;
-
-  recognition.lang = recognitionLanguage;
-
-  try {
-    recognition.start();
-  } catch (error) {
-    console.warn("Recognition start error:", error);
+  if (
+    normalized === "introduce yourself" ||
+    normalized === "who are you"
+  ) {
+    jarvisReply(getIntroduction("en"));
+    return;
   }
+
+  if (parseTimerCommand(normalized)) return;
+
+  userInput.value = text;
+  sendMessage();
 }
 
 mic.addEventListener("click", () => {
+  if (!recognition) setupRecognition();
+
+  if (!recognition) return;
+
   if (isListening) {
     recognition.stop();
-  } else {
-    startListening();
+    return;
+  }
+
+  try {
+    recognition.lang = recognitionLanguage;
+    recognition.start();
+  } catch (error) {
+    console.warn("Microphone start failed:", error);
   }
 });
 
@@ -897,7 +895,7 @@ mic.addEventListener("click", () => {
 // INDEXED DB MEMORY
 // ==========================================
 
-function openDatabase() {
+function openMemoryDB() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("JARVIS_MEMORY", 1);
 
@@ -917,7 +915,9 @@ function openDatabase() {
       resolve(db);
     };
 
-    request.onerror = () => reject(request.error);
+    request.onerror = event => {
+      reject(event.target.error);
+    };
   });
 }
 
@@ -936,7 +936,7 @@ function saveConversation(role, content) {
       timestamp: Date.now()
     });
   } catch (error) {
-    console.error("Memory save error:", error);
+    console.warn("Memory save failed:", error);
   }
 }
 
@@ -967,19 +967,19 @@ function loadConversation() {
 async function restoreConversation() {
   const saved = await loadConversation();
 
-  conversation = saved.map(item => ({
+  conversation = saved.slice(-30).map(item => ({
     role: item.role,
     content: item.content
   }));
 
   chat.innerHTML = "";
 
-  if (saved.length === 0) {
+  if (conversation.length === 0) {
     addMessage("J.A.R.V.I.S. SYSTEM ONLINE.", "jarvis");
     return;
   }
 
-  saved.slice(-30).forEach(item => {
+  conversation.forEach(item => {
     addMessage(
       item.content,
       item.role === "user" ? "user" : "jarvis"
@@ -988,120 +988,122 @@ async function restoreConversation() {
 }
 
 clearMemory.addEventListener("click", async () => {
-  const confirmed = window.confirm(
+  if (!db) return;
+
+  const confirmed = confirm(
     "저장된 대화 기록을 모두 삭제할까요?"
   );
 
-  if (!confirmed || !db) return;
+  if (!confirmed) return;
 
-  try {
-    const transaction = db.transaction(
-      "conversation",
-      "readwrite"
-    );
+  const transaction = db.transaction(
+    "conversation",
+    "readwrite"
+  );
 
-    transaction.objectStore("conversation").clear();
+  transaction.objectStore("conversation").clear();
 
-    conversation = [];
-    chat.innerHTML = "";
+  conversation = [];
+  chat.innerHTML = "";
 
-    addMessage("MEMORY CLEARED.", "jarvis");
-  } catch (error) {
-    console.error("Memory clear error:", error);
-  }
+  addMessage("MEMORY CLEARED.", "jarvis");
 });
 
 
 // ==========================================
-// AI INITIALIZATION
+// LOCAL AI ENGINE
 // ==========================================
 
 async function initializeAI() {
   try {
-    status.textContent = "AI ENGINE INITIALIZING...";
+    status.textContent = "AI ENGINE LOADING...";
 
     engine = await CreateMLCEngine(MODEL, {
       initProgressCallback: progress => {
-        const message = progress.text || "Loading AI model...";
-        status.textContent = message;
+        const percent = Math.round(
+          (progress.progress || 0) * 100
+        );
+
+        status.textContent =
+          `AI ENGINE LOADING... ${percent}%`;
       }
     });
 
     engineReady = true;
+    status.textContent = "SYSTEM ONLINE";
 
-    status.textContent = "SYSTEM ONLINE · JARVIS CONNECTED";
-
-    console.log("J.A.R.V.I.S. AI engine ready.");
+    jarvisReply("J.A.R.V.I.S. 시스템이 온라인 상태입니다.");
   } catch (error) {
-    engineReady = false;
+    console.error("AI initialization failed:", error);
 
-    status.textContent = "AI ENGINE INITIALIZATION FAILED";
+    status.textContent = "AI ENGINE UNAVAILABLE";
 
-    console.error("AI initialization error:", error);
+    jarvisReply(
+      "AI 엔진을 불러오지 못했습니다. 인터넷 연결과 브라우저 호환성을 확인해 주세요."
+    );
   }
 }
 
 
 // ==========================================
-// SEND MESSAGE
+// AI MESSAGE PROCESSING
 // ==========================================
 
 async function sendMessage() {
-  const userText = userInput.value.trim();
+  const text = userInput.value.trim();
 
-  if (!userText || busy) return;
+  if (!text || busy) return;
 
   userInput.value = "";
 
-  addMessage(userText, "user");
-  saveConversation("user", userText);
+  addMessage(text, "user");
+  saveConversation("user", text);
 
   conversation.push({
     role: "user",
-    content: userText
+    content: text
   });
 
-  // 인사 명령은 AI 엔진 준비 여부와 관계없이 처리
-  if (handleWakePhrase(userText)) {
+  const normalized = normalizeText(text);
+
+  if (
+    normalized === "자비스 소개해줘" ||
+    normalized === "자비스 자기소개"
+  ) {
+    jarvisReply(getIntroduction("ko"));
     return;
   }
 
-  // 타이머 명령
-  if (handleTimerCommand(userText)) {
+  if (
+    normalized === "introduce yourself" ||
+    normalized === "who are you"
+  ) {
+    jarvisReply(getIntroduction("en"));
     return;
   }
 
-  // 자기소개 명령
-  if (handleIntroCommand(userText)) {
-    return;
-  }
+  if (parseTimerCommand(normalized)) return;
 
   if (!engineReady || !engine) {
     jarvisReply(
-      detectLanguage(userText) === "en"
-        ? "The AI engine is still initializing. Please wait a moment."
-        : "AI 엔진이 아직 준비되지 않았습니다. 잠시 기다려 주세요."
+      "AI 엔진이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요."
     );
     return;
   }
 
   busy = true;
-  send.disabled = true;
-
-  status.textContent = "PROCESSING REQUEST...";
-
-  const language = detectLanguage(userText);
+  status.textContent = "PROCESSING...";
 
   try {
-    const systemPrompt =
-      language === "en"
-        ? "You are J.A.R.V.I.S., a helpful personal AI assistant inspired by Marvel. Respond in natural English. Be accurate, concise, and useful."
-        : "너는 J.A.R.V.I.S.라는 개인 AI 비서다. 마블의 자비스에서 영감을 받았지만 독립적으로 개발된 시스템이다. 자연스럽고 정확한 한국어로 답변한다. 실용적이고 명확하게 설명한다.";
-
     const messages = [
       {
         role: "system",
-        content: systemPrompt
+        content:
+          "You are J.A.R.V.I.S., a helpful personal AI assistant. " +
+          "Your full name is Just A Rather Very Intelligent System. " +
+          "You were developed by Jihyo and inspired by Marvel's J.A.R.V.I.S. " +
+          "Respond naturally in the same language as the user's message. " +
+          "Be accurate, concise, and helpful."
       },
       ...conversation.slice(-12)
     ];
@@ -1109,39 +1111,28 @@ async function sendMessage() {
     const response = await engine.chat.completions.create({
       messages,
       temperature: 0.7,
-      max_tokens: 700
+      max_tokens: 512
     });
 
     const answer =
       response.choices?.[0]?.message?.content?.trim() ||
-      (
-        language === "en"
-          ? "I couldn't generate a response."
-          : "답변을 생성하지 못했습니다."
-      );
-
-    jarvisReply(answer);
+      "응답을 생성하지 못했습니다.";
 
     conversation.push({
       role: "assistant",
       content: answer
     });
 
+    jarvisReply(answer);
   } catch (error) {
-    console.error("AI response error:", error);
+    console.error("AI response failed:", error);
 
-    const errorMessage =
-      language === "en"
-        ? "I encountered an error while generating a response. Please try again."
-        : "응답을 생성하는 도중 오류가 발생했습니다. 다시 시도해 주세요.";
-
-    jarvisReply(errorMessage);
-
+    jarvisReply(
+      "응답을 생성하는 도중 오류가 발생했습니다."
+    );
   } finally {
     busy = false;
-    send.disabled = false;
-
-    status.textContent = "SYSTEM ONLINE · JARVIS CONNECTED";
+    status.textContent = "SYSTEM ONLINE";
   }
 }
 
@@ -1149,48 +1140,30 @@ send.addEventListener("click", sendMessage);
 
 userInput.addEventListener("keydown", event => {
   if (event.key === "Enter") {
+    event.preventDefault();
     sendMessage();
   }
 });
 
 
 // ==========================================
-// LAB NAVIGATION
+// VIEW NAVIGATION
 // ==========================================
 
-enterLab.addEventListener("click", async () => {
+function showLab() {
   homeView.style.display = "none";
   labView.style.display = "block";
 
-  status.textContent = "J.A.R.V.I.S. LAB ACTIVE";
+  initialize3D();
+}
 
-  $("labPlaceholder").textContent =
-    "INITIALIZING HOLOGRAPHIC DISPLAY...";
-
-  try {
-    await loadThreeJS();
-    initialize3D();
-
-    $("labPlaceholder").style.display = "none";
-    $("labStatus").textContent = "LAB SYSTEM READY";
-  } catch (error) {
-    console.error("LAB initialization error:", error);
-
-    $("labPlaceholder").style.display = "grid";
-    $("labPlaceholder").textContent =
-      "3D ENGINE LOAD FAILED";
-  }
-});
-
-$("exitLab").addEventListener("click", () => {
-  stopHandTracking();
-  stopCamera();
-
+function showHome() {
   labView.style.display = "none";
   homeView.style.display = "block";
+}
 
-  status.textContent = "SYSTEM ONLINE · JARVIS CONNECTED";
-});
+enterLab.addEventListener("click", showLab);
+$("exitLab").addEventListener("click", showHome);
 
 
 // ==========================================
@@ -1199,10 +1172,10 @@ $("exitLab").addEventListener("click", () => {
 
 async function initializeSystem() {
   try {
-    await openDatabase();
+    await openMemoryDB();
     await restoreConversation();
   } catch (error) {
-    console.error("Database initialization error:", error);
+    console.warn("Memory initialization failed:", error);
   }
 
   loadVoiceList();
@@ -1212,184 +1185,109 @@ async function initializeSystem() {
 }
 
 initializeSystem();
-  // ==========================================
-// THREE.JS LOADER
-// ==========================================
-
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const existing = [...document.scripts].find(
-      script => script.src === src
-    );
-
-    if (existing) {
-      if (existing.dataset.loaded === "true") {
-        resolve();
-        return;
-      }
-
-      existing.addEventListener("load", resolve, { once: true });
-      existing.addEventListener(
-        "error",
-        () => reject(new Error("Script loading failed: " + src)),
-        { once: true }
-      );
-
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.src = src;
-    script.async = true;
-
-    script.onload = () => {
-      script.dataset.loaded = "true";
-      resolve();
-    };
-
-    script.onerror = () => {
-      reject(new Error("Script loading failed: " + src));
-    };
-
-    document.head.appendChild(script);
-  });
-}
-
-function loadThreeJS() {
-  if (window.THREE) {
-    THREE = window.THREE;
-    return Promise.resolve();
-  }
-
-  if (threeLoadPromise) {
-    return threeLoadPromise;
-  }
-
-  threeLoadPromise = loadScript(
-    "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
-  )
-    .then(() => {
-      if (!window.THREE) {
-        throw new Error("THREE.js is unavailable.");
-      }
-
-      THREE = window.THREE;
-    })
-    .catch(error => {
-      threeLoadPromise = null;
-      throw error;
-    });
-
-  return threeLoadPromise;
-}
-
 
 // ==========================================
 // THREE.JS INITIALIZATION
 // ==========================================
 
-function initialize3D() {
-  if (!window.THREE) return;
+async function loadThree() {
+  if (THREE) return THREE;
 
-  THREE = window.THREE;
+  if (!threeLoadPromise) {
+    threeLoadPromise = import(
+      "https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.module.js"
+    ).then(module => {
+      THREE = module;
+      return THREE;
+    });
+  }
 
-  if (renderer && scene) {
-    resize3D();
+  return threeLoadPromise;
+}
+
+async function initialize3D() {
+  if (renderer) {
+    if (!animationFrame) animate3D();
     return;
   }
 
-  const container = $("lab3d");
+  try {
+    await loadThree();
 
-  if (!container) return;
+    const stage = $("lab3d");
 
-  scene = new THREE.Scene();
-  scene.background = null;
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x020a14);
 
-  camera3D = new THREE.PerspectiveCamera(
-    45,
-    container.clientWidth / Math.max(container.clientHeight, 1),
-    0.1,
-    1000
-  );
+    camera3D = new THREE.PerspectiveCamera(
+      45,
+      Math.max(stage.clientWidth, 1) /
+        Math.max(stage.clientHeight, 1),
+      0.1,
+      100
+    );
 
-  camera3D.position.set(0, 0, 7);
+    camera3D.position.set(0, 0, 10);
 
-  renderer = new THREE.WebGLRenderer({
-    alpha: true,
-    antialias: true
-  });
+    renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true
+    });
 
-  renderer.setPixelRatio(
-    Math.min(window.devicePixelRatio || 1, 2)
-  );
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, 2)
+    );
 
-  renderer.setSize(
-    container.clientWidth,
-    container.clientHeight
-  );
+    renderer.setSize(
+      Math.max(stage.clientWidth, 1),
+      Math.max(stage.clientHeight, 1)
+    );
 
-  renderer.domElement.style.width = "100%";
-  renderer.domElement.style.height = "100%";
-  renderer.domElement.style.display = "block";
-  renderer.domElement.style.touchAction = "none";
+    renderer.setClearColor(0x020a14, 0.2);
 
-  container.appendChild(renderer.domElement);
+    stage.innerHTML = "";
+    stage.appendChild(renderer.domElement);
 
-  const ambientLight = new THREE.AmbientLight(
-    0x8beeff,
-    1.5
-  );
+    const ambient = new THREE.AmbientLight(0x8defff, 1.2);
+    scene.add(ambient);
 
-  scene.add(ambientLight);
+    const light = new THREE.PointLight(0x55eaff, 2.5, 30);
+    light.position.set(3, 4, 6);
+    scene.add(light);
 
-  const mainLight = new THREE.PointLight(
-    0x55eaff,
-    2.5
-  );
+    const grid = new THREE.GridHelper(
+      12,
+      24,
+      0x176b85,
+      0x103044
+    );
 
-  mainLight.position.set(3, 4, 6);
-  scene.add(mainLight);
+    grid.rotation.x = Math.PI / 2;
+    grid.position.z = -2;
+    scene.add(grid);
 
-  const secondLight = new THREE.PointLight(
-    0x1688ff,
-    1.5
-  );
+    $("labPlaceholder").style.display = "none";
 
-  secondLight.position.set(-4, -2, 3);
-  scene.add(secondLight);
+    createShape("sphere");
 
-  const grid = new THREE.GridHelper(
-    12,
-    24,
-    0x1688aa,
-    0x0a354c
-  );
+    window.addEventListener("resize", resize3D);
 
-  grid.position.y = -2.2;
-  grid.material.transparent = true;
-  grid.material.opacity = 0.3;
+    animate3D();
 
-  scene.add(grid);
-
-  setupTouchControls();
-
-  window.addEventListener("resize", resize3D);
-
-  animate3D();
-
-  $("labPlaceholder").style.display = "none";
-  $("labStatus").textContent = "3D ENGINE ONLINE";
+    $("labStatus").textContent = "3D SYSTEM ONLINE";
+  } catch (error) {
+    console.error("Three.js initialization failed:", error);
+    $("labStatus").textContent = "3D INITIALIZATION FAILED";
+  }
 }
 
 function resize3D() {
   if (!renderer || !camera3D) return;
 
-  const container = $("lab3d");
+  const stage = $("lab3d");
 
-  const width = container.clientWidth;
-  const height = container.clientHeight;
-
-  if (!width || !height) return;
+  const width = Math.max(stage.clientWidth, 1);
+  const height = Math.max(stage.clientHeight, 1);
 
   camera3D.aspect = width / height;
   camera3D.updateProjectionMatrix();
@@ -1397,17 +1295,30 @@ function resize3D() {
   renderer.setSize(width, height);
 }
 
+
+// ==========================================
+// 3D ANIMATION
+// ==========================================
+
 function animate3D() {
   if (!renderer || !scene || !camera3D) return;
 
   animationFrame = requestAnimationFrame(animate3D);
 
-  if (!isGesturePaused) {
-    objects.forEach(object => {
-      object.rotation.x += 0.003;
-      object.rotation.y += 0.005;
-    });
-  }
+  objects.forEach(object => {
+    if (
+      !object ||
+      !object.userData ||
+      object.userData.handPaused
+    ) {
+      return;
+    }
+
+    if (object !== selectedObject) {
+      object.rotation.x += 0.002;
+      object.rotation.y += 0.004;
+    }
+  });
 
   renderer.render(scene, camera3D);
 }
@@ -1418,138 +1329,59 @@ function animate3D() {
 // ==========================================
 
 function createShape(type) {
-  if (!THREE || !scene || !renderer) {
-    $("labStatus").textContent =
-      "3D ENGINE IS NOT READY";
-    return;
-  }
+  if (!scene || !THREE) return;
 
   let geometry;
 
   switch (type) {
-    case "sphere":
-      geometry = new THREE.SphereGeometry(
-        0.85,
-        32,
-        32
-      );
-      break;
-
     case "cube":
-      geometry = new THREE.BoxGeometry(
-        1.35,
-        1.35,
-        1.35
-      );
+      geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
       break;
 
     case "pyramid":
-      geometry = new THREE.ConeGeometry(
-        1,
-        1.7,
-        4
-      );
+      geometry = new THREE.ConeGeometry(1, 1.8, 4);
       break;
 
     case "torus":
-      geometry = new THREE.TorusGeometry(
-        0.8,
-        0.25,
-        16,
-        80
-      );
+      geometry = new THREE.TorusGeometry(0.85, 0.28, 16, 80);
       break;
 
+    case "sphere":
     default:
-      return;
+      geometry = new THREE.SphereGeometry(0.9, 32, 32);
+      break;
   }
 
   const material = new THREE.MeshStandardMaterial({
     color: 0x55eaff,
-    emissive: 0x087c9c,
-    emissiveIntensity: 0.45,
+    emissive: 0x073d55,
+    emissiveIntensity: 0.7,
     metalness: 0.55,
     roughness: 0.25,
     wireframe: false
   });
 
-  const mesh = new THREE.Mesh(geometry, material);
+  const object = new THREE.Mesh(geometry, material);
 
-  const wireframe = new THREE.LineSegments(
-    new THREE.EdgesGeometry(geometry),
-    new THREE.LineBasicMaterial({
-      color: 0xa5f8ff,
-      transparent: true,
-      opacity: 0.45
-    })
-  );
-
-  mesh.add(wireframe);
-
-  mesh.position.set(
-    (Math.random() - 0.5) * 1.2,
-    (Math.random() - 0.5) * 0.8,
+  object.position.set(
+    (Math.random() - 0.5) * 2,
+    (Math.random() - 0.5) * 1.5,
     0
   );
 
-  mesh.userData.type = type;
-  mesh.userData.originalScale = 1;
-  mesh.userData.isScan = false;
+  object.userData.objectType = type;
+  object.userData.handPaused = false;
+  object.userData.handOwner = null;
+  object.userData.baseColor = 0x55eaff;
 
-  scene.add(mesh);
-  objects.push(mesh);
+  scene.add(object);
+  objects.push(object);
 
-  selectObject(mesh);
+  selectObject(object);
   updateObjectCount();
 
-  $("labPlaceholder").style.display = "none";
-  $("labStatus").textContent = `${type.toUpperCase()} CREATED`;
-}
-
-
-// ==========================================
-// OBJECT SELECTION
-// ==========================================
-
-function selectObject(object) {
-  if (selectedObject && selectedObject.material) {
-    if (
-      selectedObject.material.emissive &&
-      selectedObject.userData.originalEmissiveIntensity !== undefined
-    ) {
-      selectedObject.material.emissiveIntensity =
-        selectedObject.userData.originalEmissiveIntensity;
-    }
-  }
-
-  selectedObject = object;
-
-  if (selectedObject) {
-    if (
-      selectedObject.material &&
-      selectedObject.material.emissive
-    ) {
-      if (
-        selectedObject.userData.originalEmissiveIntensity === undefined
-      ) {
-        selectedObject.userData.originalEmissiveIntensity =
-          selectedObject.material.emissiveIntensity;
-      }
-
-      selectedObject.material.emissiveIntensity = 0.9;
-    }
-
-    $("selectedObject").textContent =
-      "SELECTED OBJECT: " +
-      selectedObject.userData.type.toUpperCase();
-  } else {
-    $("selectedObject").textContent =
-      "SELECTED OBJECT: NONE";
-  }
-
-  document.querySelectorAll(".shapeGrid button").forEach(button => {
-    button.classList.remove("selected");
-  });
+  $("labStatus").textContent =
+    `${type.toUpperCase()} CREATED`;
 }
 
 function updateObjectCount() {
@@ -1557,74 +1389,102 @@ function updateObjectCount() {
     `OBJECT COUNT: ${objects.length}`;
 }
 
-
-// ==========================================
-// OBJECT RESOURCE DISPOSAL
-// ==========================================
-
-function disposeObject(object) {
+function selectObject(object) {
   if (!object) return;
 
-  scene.remove(object);
+  if (
+    selectedObject &&
+    selectedObject !== object &&
+    selectedObject.material
+  ) {
+    selectedObject.material.emissiveIntensity = 0.7;
+  }
 
-  object.traverse(child => {
-    if (child.geometry) {
-      child.geometry.dispose();
-    }
+  selectedObject = object;
 
-    if (child.material) {
-      const materials = Array.isArray(child.material)
-        ? child.material
-        : [child.material];
+  if (object.material) {
+    object.material.emissiveIntensity = 1.5;
+  }
 
-      materials.forEach(material => {
-        if (material.map) {
-          material.map.dispose();
-        }
+  const type = object.userData.objectType || "HOLOGRAM";
 
-        material.dispose();
-      });
-    }
-  });
+  $("selectedObject").textContent =
+    `SELECTED OBJECT: ${type.toUpperCase()}`;
 }
-
-
-// ==========================================
-// DELETE AND RESET OBJECTS
-// ==========================================
 
 function deleteSelectedObject() {
   if (!selectedObject) return;
 
   const target = selectedObject;
 
-  disposeObject(target);
+  handStates.left.selectedObject =
+    handStates.left.selectedObject === target
+      ? null
+      : handStates.left.selectedObject;
+
+  handStates.right.selectedObject =
+    handStates.right.selectedObject === target
+      ? null
+      : handStates.right.selectedObject;
+
+  target.userData.handOwner = null;
+
+  scene.remove(target);
+
+  if (target.geometry) target.geometry.dispose();
+
+  if (target.material) {
+    if (Array.isArray(target.material)) {
+      target.material.forEach(material => material.dispose());
+    } else {
+      target.material.dispose();
+    }
+  }
 
   objects = objects.filter(object => object !== target);
-  scanImages = scanImages.filter(image => image !== target);
 
-  selectedObject = null;
+  selectedObject = objects.length
+    ? objects[objects.length - 1]
+    : null;
 
-  $("selectedObject").textContent =
-    "SELECTED OBJECT: NONE";
+  if (selectedObject) {
+    selectObject(selectedObject);
+  } else {
+    $("selectedObject").textContent =
+      "SELECTED OBJECT: NONE";
+  }
 
   updateObjectCount();
-  $("labStatus").textContent = "OBJECT DELETED";
 }
 
 function resetObjects() {
+  handStates.left.selectedObject = null;
+  handStates.right.selectedObject = null;
+
+  handStates.left.dwellTarget = null;
+  handStates.right.dwellTarget = null;
+
+  handStates.left.dwellStartTime = 0;
+  handStates.right.dwellStartTime = 0;
+
   objects.forEach(object => {
-    disposeObject(object);
+    scene.remove(object);
+
+    if (object.geometry) object.geometry.dispose();
+
+    if (object.material) {
+      if (Array.isArray(object.material)) {
+        object.material.forEach(material => material.dispose());
+      } else {
+        object.material.dispose();
+      }
+    }
   });
 
   objects = [];
-  scanImages = [];
   selectedObject = null;
 
-  $("selectedObject").textContent =
-    "SELECTED OBJECT: NONE";
-
-  updateObjectCount();
+  createShape("sphere");
 
   $("labStatus").textContent = "OBJECTS RESET";
 }
@@ -1639,230 +1499,146 @@ $("resetObjects").addEventListener("click", resetObjects);
 
 
 // ==========================================
-// TOUCH OBJECT CONTROL
+// TOUCH OBJECT SELECTION
 // ==========================================
 
-let touchPointers = new Map();
-let touchDragObject = null;
-let touchStartPoint = null;
-let touchStartPosition = null;
-let touchPinchDistance = null;
-let touchPinchScale = null;
+const raycaster = new THREE.Raycaster();
+const pointerVector = new THREE.Vector2();
 
-function setupTouchControls() {
-  if (!renderer) return;
+function selectObjectFromTouch(event) {
+  if (!renderer || !camera3D || !scene) return;
 
-  const canvas = renderer.domElement;
+  const rect = renderer.domElement.getBoundingClientRect();
 
-  canvas.addEventListener("pointerdown", event => {
-    if (event.pointerType === "mouse" && event.button !== 0) {
-      return;
+  pointerVector.x =
+    ((event.clientX - rect.left) / rect.width) * 2 - 1;
+
+  pointerVector.y =
+    -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+  raycaster.setFromCamera(pointerVector, camera3D);
+
+  const hits = raycaster.intersectObjects(objects, false);
+
+  if (hits.length > 0) {
+    const target = hits[0].object;
+
+    if (!target.userData.handOwner) {
+      selectObject(target);
     }
+  }
+}
 
-    canvas.setPointerCapture(event.pointerId);
+function attachTouchSelection() {
+  const stage = $("lab3d");
 
-    touchPointers.set(event.pointerId, {
-      x: event.clientX,
-      y: event.clientY
-    });
+  stage.addEventListener("pointerdown", selectObjectFromTouch);
+}
 
-    if (touchPointers.size === 1) {
-      const object = getObjectAtScreenPosition(
-        event.clientX,
-        event.clientY
-      );
+attachTouchSelection();
 
-      if (object) {
-        selectObject(object);
 
-        touchDragObject = object;
+// ==========================================
+// MEDIAPIPE HAND TRACKING LOADER
+// ==========================================
 
-        touchStartPoint = screenToWorld(
-          event.clientX,
-          event.clientY
-        );
+function loadExternalScript(src) {
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector(
+      `script[src="${src}"]`
+    );
 
-        touchStartPosition = object.position.clone();
-      } else {
-        touchDragObject = null;
+    if (existing) {
+      if (existing.dataset.loaded === "true") {
+        resolve();
+        return;
       }
-    }
 
-    if (touchPointers.size === 2 && selectedObject) {
-      const points = [...touchPointers.values()];
+      existing.addEventListener("load", () => resolve(), {
+        once: true
+      });
 
-      touchPinchDistance = Math.hypot(
-        points[0].x - points[1].x,
-        points[0].y - points[1].y
-      );
-
-      touchPinchScale = selectedObject.scale.x;
-      touchDragObject = null;
-    }
-  });
-
-  canvas.addEventListener("pointermove", event => {
-    if (!touchPointers.has(event.pointerId)) return;
-
-    touchPointers.set(event.pointerId, {
-      x: event.clientX,
-      y: event.clientY
-    });
-
-    if (touchPointers.size >= 2 && selectedObject) {
-      const points = [...touchPointers.values()];
-
-      const distance = Math.hypot(
-        points[0].x - points[1].x,
-        points[0].y - points[1].y
-      );
-
-      if (touchPinchDistance && touchPinchDistance > 0) {
-        const scale = THREE.MathUtils.clamp(
-          touchPinchScale * distance / touchPinchDistance,
-          0.25,
-          3.5
-        );
-
-        selectedObject.scale.setScalar(scale);
-      }
+      existing.addEventListener("error", reject, {
+        once: true
+      });
 
       return;
     }
 
-    if (
-      touchPointers.size === 1 &&
-      touchDragObject &&
-      touchStartPoint &&
-      touchStartPosition
-    ) {
-      const currentPoint = screenToWorld(
-        event.clientX,
-        event.clientY
-      );
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
 
-      touchDragObject.position.x =
-        touchStartPosition.x +
-        currentPoint.x - touchStartPoint.x;
+    script.onload = () => {
+      script.dataset.loaded = "true";
+      resolve();
+    };
 
-      touchDragObject.position.y =
-        touchStartPosition.y +
-        currentPoint.y - touchStartPoint.y;
-    }
+    script.onerror = reject;
+
+    document.head.appendChild(script);
   });
-
-  function endPointer(event) {
-    touchPointers.delete(event.pointerId);
-
-    if (touchPointers.size < 2) {
-      touchPinchDistance = null;
-      touchPinchScale = null;
-    }
-
-    if (touchPointers.size === 0) {
-      touchDragObject = null;
-      touchStartPoint = null;
-      touchStartPosition = null;
-    }
-  }
-
-  canvas.addEventListener("pointerup", endPointer);
-  canvas.addEventListener("pointercancel", endPointer);
 }
 
-function screenToWorld(clientX, clientY) {
-  const rect = renderer.domElement.getBoundingClientRect();
-
-  const x = (
-    (clientX - rect.left) / rect.width
-  ) * 2 - 1;
-
-  const y = -(
-    (clientY - rect.top) / rect.height
-  ) * 2 + 1;
-
-  const vector = new THREE.Vector3(x, y, 0.5);
-
-  vector.unproject(camera3D);
-
-  const direction = vector.sub(camera3D.position).normalize();
-
-  const distance =
-    -camera3D.position.z / direction.z;
-
-  return camera3D.position
-    .clone()
-    .add(direction.multiplyScalar(distance));
-}
-
-function getObjectAtScreenPosition(clientX, clientY) {
-  if (!renderer || !camera3D) return null;
-
-  const rect = renderer.domElement.getBoundingClientRect();
-
-  const pointer = new THREE.Vector2(
-    ((clientX - rect.left) / rect.width) * 2 - 1,
-    -((clientY - rect.top) / rect.height) * 2 + 1
-  );
-
-  const raycaster = new THREE.Raycaster();
-
-  raycaster.setFromCamera(pointer, camera3D);
-
-  const intersections = raycaster.intersectObjects(
-    objects,
-    true
-  );
-
-  if (!intersections.length) return null;
-
-  let target = intersections[0].object;
-
-  while (target && !objects.includes(target)) {
-    target = target.parent;
-  }
-
-  return target || null;
-}
-
-
-// ==========================================
-// HAND TRACKING LOADER
-// ==========================================
-
-async function loadMediaPipe() {
-  await loadScript(
-    "https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"
-  );
-
-  await loadScript(
+async function initializeHands() {
+  await loadExternalScript(
     "https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"
   );
 
-  if (!window.Hands || !window.Camera) {
-    throw new Error("MediaPipe could not be initialized.");
+  if (!window.Hands) {
+    throw new Error("MediaPipe Hands unavailable");
   }
+
+  hands = new window.Hands({
+    locateFile: file =>
+      `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+  });
+
+  hands.setOptions({
+    maxNumHands: 2,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.65,
+    minTrackingConfidence: 0.65
+  });
+
+  hands.onResults(onHandResults);
 }
-  // ==========================================
+
+
+// ==========================================
+// SECOND HAND POINTER
+// ==========================================
+
+function createSecondPointer() {
+  if (handStates.right.pointer) return;
+
+  const pointer = handPointer.cloneNode(true);
+
+  pointer.removeAttribute("id");
+  pointer.classList.add("handRight");
+
+  $("labStage").appendChild(pointer);
+
+  handStates.right.pointer = pointer;
+}
+
+
+// ==========================================
 // CAMERA SYSTEM
 // ==========================================
 
 async function startCamera() {
-  if (cameraStream) return true;
-
-  if (!navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia) {
-    $("labStatus").textContent =
-      "CAMERA API NOT AVAILABLE";
-    return false;
-  }
-
   try {
+    $("labStatus").textContent = "CAMERA INITIALIZING...";
+
+    await initializeHands();
+    createSecondPointer();
+
     cameraStream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: "user",
-        width: { ideal: 640 },
-        height: { ideal: 480 }
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
       },
       audio: false
     });
@@ -1874,28 +1650,56 @@ async function startCamera() {
 
     await video.play();
 
-    $("labStatus").textContent = "CAMERA ONLINE";
+    handTracking = true;
+
+    $("startCamera").disabled = true;
+    $("stopCamera").disabled = false;
     $("scanObject").disabled = false;
 
-    return true;
-
-  } catch (error) {
-    console.error("Camera error:", error);
-
-    cameraStream = null;
+    $("handStatus").textContent =
+      "HAND TRACKING: ACTIVE";
 
     $("labStatus").textContent =
-      "CAMERA ACCESS FAILED";
+      "CAMERA AND HAND TRACKING ONLINE";
 
-    jarvisReply(
-      "카메라에 접근할 수 없습니다. 브라우저의 카메라 권한을 확인해 주세요."
-    );
+    processHandFrames();
+  } catch (error) {
+    console.error("Camera initialization failed:", error);
 
-    return false;
+    $("labStatus").textContent =
+      "CAMERA INITIALIZATION FAILED";
+
+    $("handStatus").textContent =
+      "HAND TRACKING: UNAVAILABLE";
+
+    stopCamera();
+  }
+}
+
+async function processHandFrames() {
+  if (!handTracking || !hands) return;
+
+  const video = $("cameraVideo");
+
+  if (
+    video.readyState >= 2 &&
+    video.videoWidth > 0
+  ) {
+    try {
+      await hands.send({ image: video });
+    } catch (error) {
+      console.warn("Hand frame processing failed:", error);
+    }
+  }
+
+  if (handTracking) {
+    requestAnimationFrame(processHandFrames);
   }
 }
 
 function stopCamera() {
+  handTracking = false;
+
   if (cameraStream) {
     cameraStream.getTracks().forEach(track => track.stop());
     cameraStream = null;
@@ -1903,152 +1707,75 @@ function stopCamera() {
 
   const video = $("cameraVideo");
 
-  video.pause();
   video.srcObject = null;
   video.style.display = "none";
 
-  $("scanObject").disabled = true;
+  [handStates.left, handStates.right].forEach(state => {
+    state.visible = false;
+    state.dwellStartTime = 0;
+    state.dwellTarget = null;
+    state.pinchStartDistance = null;
+    state.pinchStartScale = null;
+    state.paused = false;
 
-  $("labStatus").textContent = "CAMERA OFFLINE";
-}
-
-$("startCamera").addEventListener("click", async () => {
-  const success = await startCamera();
-
-  if (success) {
-    await startHandTracking();
-  }
-});
-
-$("stopCamera").addEventListener("click", () => {
-  stopHandTracking();
-  stopCamera();
-
-  $("handStatus").textContent =
-    "HAND TRACKING: STANDBY";
-});
-
-
-// ==========================================
-// HAND TRACKING
-// ==========================================
-
-async function startHandTracking() {
-  if (handTracking) return;
-
-  try {
-    await loadMediaPipe();
-
-    hands = new window.Hands({
-      locateFile: file =>
-        `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-    });
-
-    hands.setOptions({
-      maxNumHands: 1,
-      modelComplexity: 1,
-      minDetectionConfidence: 0.65,
-      minTrackingConfidence: 0.65
-    });
-
-    hands.onResults(onHandResults);
-
-    handCamera = new window.Camera(
-      $("cameraVideo"),
-      {
-        onFrame: async () => {
-          if (hands && handTracking) {
-            await hands.send({
-              image: $("cameraVideo")
-            });
-          }
-        },
-        width: 640,
-        height: 480
-      }
-    );
-
-    handTracking = true;
-
-    await handCamera.start();
-
-    $("handStatus").textContent =
-      "HAND TRACKING: ACTIVE";
-
-    $("labStatus").textContent =
-      "HAND TRACKING ONLINE";
-
-  } catch (error) {
-    console.error("Hand tracking error:", error);
-
-    stopHandTracking();
-
-    $("handStatus").textContent =
-      "HAND TRACKING: ERROR";
-
-    $("labStatus").textContent =
-      "HAND TRACKING INITIALIZATION FAILED";
-  }
-}
-
-function stopHandTracking() {
-  handTracking = false;
-
-  if (handCamera) {
-    try {
-      handCamera.stop();
-    } catch (error) {
-      console.warn(error);
+    if (state.pointer) {
+      state.pointer.style.display = "none";
+      state.pointer.classList.remove("locking");
     }
 
-    handCamera = null;
-  }
-
-  if (hands) {
-    try {
-      hands.close();
-    } catch (error) {
-      console.warn(error);
+    if (state.selectedObject) {
+      state.selectedObject.userData.handOwner = null;
+      state.selectedObject.userData.handPaused = false;
+      state.selectedObject = null;
     }
-
-    hands = null;
-  }
+  });
 
   isGesturePaused = false;
 
-  pinchStartDistance = null;
-  pinchStartScale = null;
+  $("startCamera").disabled = false;
+  $("stopCamera").disabled = false;
+  $("scanObject").disabled = true;
 
-  dwellStartTime = 0;
-  dwellTarget = null;
+  $("handStatus").textContent =
+    "HAND TRACKING: STANDBY";
 
-  handPointer.style.display = "none";
+  $("labStatus").textContent = "CAMERA STOPPED";
 }
 
+$("startCamera").addEventListener("click", startCamera);
+$("stopCamera").addEventListener("click", stopCamera);
+
 
 // ==========================================
-// HAND LANDMARK UTILITIES
+// HAND GESTURE DETECTION
 // ==========================================
 
-function distanceBetween(a, b) {
-  return Math.hypot(
-    a.x - b.x,
-    a.y - b.y,
-    a.z - b.z
-  );
+function distance2D(a, b) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+
+  return Math.sqrt(dx * dx + dy * dy);
 }
 
 function isFingerExtended(landmarks, tip, pip) {
   return landmarks[tip].y < landmarks[pip].y;
 }
 
-function isOpenPalm(landmarks) {
-  const index = isFingerExtended(landmarks, 8, 6);
-  const middle = isFingerExtended(landmarks, 12, 10);
-  const ring = isFingerExtended(landmarks, 16, 14);
-  const pinky = isFingerExtended(landmarks, 20, 18);
+function isIndexExtended(landmarks) {
+  return isFingerExtended(landmarks, 8, 6);
+}
 
-  return index && middle && ring && pinky;
+function isOpenPalm(landmarks) {
+  const fingers = [
+    [8, 6],
+    [12, 10],
+    [16, 14],
+    [20, 18]
+  ];
+
+  return fingers.every(([tip, pip]) =>
+    isFingerExtended(landmarks, tip, pip)
+  );
 }
 
 function isClosedFist(landmarks) {
@@ -2064,269 +1791,421 @@ function isClosedFist(landmarks) {
   );
 }
 
-function isIndexExtended(landmarks) {
-  return (
-    isFingerExtended(landmarks, 8, 6) &&
-    !isFingerExtended(landmarks, 12, 10)
+function isPinching(landmarks) {
+  return distance2D(
+    landmarks[4],
+    landmarks[8]
+  ) < 0.12;
+}
+
+function getPinchDistance(landmarks) {
+  return distance2D(
+    landmarks[4],
+    landmarks[8]
   );
 }
 
 
 // ==========================================
-// HAND POINTER
+// HAND STATE MAPPING
 // ==========================================
 
-function updateHandPointer(x, y, locking = false) {
-  const stage = $("labStage");
-  const rect = stage.getBoundingClientRect();
+function getHandState(handedness, index) {
+  const label = handedness?.label?.toLowerCase();
 
-  const screenX = (1 - x) * rect.width;
-  const screenY = y * rect.height;
+  if (label === "left") return handStates.left;
+  if (label === "right") return handStates.right;
 
-  handPointer.style.display = "block";
-  handPointer.style.left = `${screenX}px`;
-  handPointer.style.top = `${screenY}px`;
-
-  handPointer.classList.toggle("locking", locking);
+  return index === 0
+    ? handStates.left
+    : handStates.right;
 }
 
 
 // ==========================================
-// HAND OBJECT SELECTION AND MOVEMENT
+// POINTER POSITION
 // ==========================================
 
-function moveObjectWithHand(object, x, y) {
-  if (!object) return;
+function updateHandPointer(state, landmarks) {
+  if (!state.pointer) return;
 
-  const normalizedX = 1 - x;
-  const normalizedY = y;
-
-  const worldX = (normalizedX - 0.5) * 6;
-  const worldY = (0.5 - normalizedY) * 4;
-
-  object.position.x +=
-    (worldX - object.position.x) * 0.25;
-
-  object.position.y +=
-    (worldY - object.position.y) * 0.25;
-}
-
-function getHandTarget(x, y) {
-  const stage = $("labStage");
-  const rect = stage.getBoundingClientRect();
-
-  const screenX = rect.left + (1 - x) * rect.width;
-  const screenY = rect.top + y * rect.height;
-
-  return getObjectAtScreenPosition(screenX, screenY);
-}
-
-function handleIndexGesture(landmarks) {
   const indexTip = landmarks[8];
+  const stage = $("labStage");
 
-  const x = indexTip.x;
-  const y = indexTip.y;
+  const x = (1 - indexTip.x) * stage.clientWidth;
+  const y = indexTip.y * stage.clientHeight;
 
-  updateHandPointer(x, y);
+  state.pointer.style.display = "block";
+  state.pointer.style.left = `${x}px`;
+  state.pointer.style.top = `${y}px`;
 
-  const target = getHandTarget(x, y);
+  state.visible = true;
+}
 
-  if (!target) {
-    dwellTarget = null;
-    dwellStartTime = 0;
 
-    handPointer.classList.remove("locking");
+// ==========================================
+// RAYCASTING FOR HAND SELECTION
+// ==========================================
 
-    if (selectedObject) {
-      moveObjectWithHand(selectedObject, x, y);
+const handRaycaster = new THREE.Raycaster();
+const handScreenVector = new THREE.Vector2();
+
+function getObjectUnderHand(landmarks) {
+  if (!renderer || !camera3D) return null;
+
+  const stage = $("labStage");
+  const rect = stage.getBoundingClientRect();
+
+  const x = (1 - landmarks[8].x) * rect.width;
+  const y = landmarks[8].y * rect.height;
+
+  handScreenVector.x = (x / rect.width) * 2 - 1;
+  handScreenVector.y = -(y / rect.height) * 2 + 1;
+
+  handRaycaster.setFromCamera(
+    handScreenVector,
+    camera3D
+  );
+
+  const hits = handRaycaster.intersectObjects(
+    objects,
+    false
+  );
+
+  return hits.length ? hits[0].object : null;
+}
+
+
+// ==========================================
+// HAND OBJECT OWNERSHIP
+// ==========================================
+
+function isObjectOwnedByOtherHand(object, state) {
+  if (!object) return false;
+
+  const otherState =
+    state === handStates.left
+      ? handStates.right
+      : handStates.left;
+
+  return (
+    otherState.selectedObject === object ||
+    (
+      object.userData.handOwner &&
+      object.userData.handOwner !== state
+    )
+  );
+}
+
+function releaseHandObject(state) {
+  if (!state.selectedObject) return;
+
+  const object = state.selectedObject;
+
+  if (object.userData.handOwner === state) {
+    object.userData.handOwner = null;
+    object.userData.handPaused = false;
+  }
+
+  state.selectedObject = null;
+  state.paused = false;
+}
+
+function assignHandObject(state, object) {
+  if (!object) return false;
+  if (isObjectOwnedByOtherHand(object, state)) return false;
+
+  if (
+    state.selectedObject &&
+    state.selectedObject !== object
+  ) {
+    releaseHandObject(state);
+  }
+
+  state.selectedObject = object;
+  object.userData.handOwner = state;
+  object.userData.handPaused = false;
+
+  selectObject(object);
+
+  $("labStatus").textContent =
+    "HAND OBJECT SELECTED";
+
+  return true;
+}
+
+
+// ==========================================
+// DWELL SELECTION
+// ==========================================
+
+function updateDwellSelection(state, landmarks) {
+  const target = getObjectUnderHand(landmarks);
+
+  if (!target || isObjectOwnedByOtherHand(target, state)) {
+    state.dwellTarget = null;
+    state.dwellStartTime = 0;
+
+    if (state.pointer) {
+      state.pointer.classList.remove("locking");
     }
 
     return;
   }
 
-  if (target !== dwellTarget) {
-    dwellTarget = target;
-    dwellStartTime = Date.now();
+  if (state.dwellTarget !== target) {
+    state.dwellTarget = target;
+    state.dwellStartTime = Date.now();
 
-    handPointer.classList.remove("locking");
+    if (state.pointer) {
+      state.pointer.classList.add("locking");
+    }
+
     return;
   }
 
-  const elapsed = Date.now() - dwellStartTime;
+  const elapsed = Date.now() - state.dwellStartTime;
 
-  if (elapsed >= 3000 && selectedObject !== target) {
-    selectObject(target);
+  if (elapsed >= 3000) {
+    const success = assignHandObject(state, target);
 
-    handPointer.classList.add("locking");
+    state.dwellTarget = null;
+    state.dwellStartTime = 0;
 
-    $("handStatus").textContent =
-      "OBJECT SELECTED";
+    if (state.pointer) {
+      state.pointer.classList.remove("locking");
+    }
 
-    $("labStatus").textContent =
-      "HAND SELECTION COMPLETE";
-
-    dwellStartTime = Date.now();
-
-  } else if (elapsed >= 3000) {
-    handPointer.classList.add("locking");
-  }
-
-  if (selectedObject && selectedObject !== target) {
-    moveObjectWithHand(selectedObject, x, y);
+    if (success) {
+      $("labStatus").textContent =
+        "OBJECT LOCKED · HAND CONTROL ACTIVE";
+    }
   }
 }
 
 
 // ==========================================
-// PINCH SCALING
+// HAND OBJECT MOVEMENT
 // ==========================================
 
-function handleHandPinch(landmarks) {
-  if (!selectedObject) return;
+function moveSelectedObject(state, landmarks) {
+  const object = state.selectedObject;
 
-  const thumb = landmarks[4];
-  const index = landmarks[8];
+  if (!object || state.paused) return;
 
-  const distance = distanceBetween(thumb, index);
+  if (object.userData.handOwner !== state) return;
 
-  if (distance < 0.12) {
-    if (pinchStartDistance === null) {
-      pinchStartDistance = distance;
-      pinchStartScale = selectedObject.scale.x;
-    }
+  const stage = $("labStage");
+  const rect = stage.getBoundingClientRect();
 
-    const ratio =
-      distance / Math.max(pinchStartDistance, 0.001);
+  const x = (1 - landmarks[8].x) * rect.width;
+  const y = landmarks[8].y * rect.height;
 
-    const scale = THREE.MathUtils.clamp(
-      pinchStartScale * ratio,
-      0.25,
-      3.5
-    );
+  const ndc = new THREE.Vector3(
+    (x / rect.width) * 2 - 1,
+    -(y / rect.height) * 2 + 1,
+    0.5
+  );
 
-    selectedObject.scale.setScalar(scale);
+  ndc.unproject(camera3D);
 
-    $("labMode").textContent =
-      "MODE: PINCH SCALING";
+  const direction = ndc.sub(camera3D.position).normalize();
 
+  const distance = -camera3D.position.z / direction.z;
+
+  const worldPosition = camera3D.position
+    .clone()
+    .add(direction.multiplyScalar(distance));
+
+  object.position.x = THREE.MathUtils.clamp(
+    worldPosition.x,
+    -4.5,
+    4.5
+  );
+
+  object.position.y = THREE.MathUtils.clamp(
+    worldPosition.y,
+    -2.5,
+    2.5
+  );
+}
+
+
+// ==========================================
+// HAND SCALING
+// ==========================================
+
+function handleHandPinch(state, landmarks) {
+  const object = state.selectedObject;
+
+  if (!object || state.paused) {
+    state.pinchStartDistance = null;
+    state.pinchStartScale = null;
+    return;
+  }
+
+  const distance = getPinchDistance(landmarks);
+
+  if (state.pinchStartDistance === null) {
+    state.pinchStartDistance = distance;
+    state.pinchStartScale = object.scale.x;
+    return;
+  }
+
+  const ratio =
+    distance / Math.max(state.pinchStartDistance, 0.001);
+
+  const newScale = THREE.MathUtils.clamp(
+    state.pinchStartScale * ratio,
+    0.35,
+    3.5
+  );
+
+  object.scale.setScalar(newScale);
+}
+
+function resetHandPinch(state) {
+  state.pinchStartDistance = null;
+  state.pinchStartScale = null;
+}
+
+
+// ==========================================
+// HAND PAUSE / RESUME
+// ==========================================
+
+function pauseHandObject(state) {
+  state.paused = true;
+
+  if (state.selectedObject) {
+    state.selectedObject.userData.handPaused = true;
+  }
+
+  $("labStatus").textContent =
+    "HAND CONTROL PAUSED";
+}
+
+function resumeHandObject(state) {
+  state.paused = false;
+
+  if (state.selectedObject) {
+    state.selectedObject.userData.handPaused = false;
+  }
+
+  $("labStatus").textContent =
+    "HAND CONTROL RESUMED";
+}
+
+
+// ==========================================
+// PROCESS EACH HAND
+// ==========================================
+
+function processSingleHand(landmarks, state) {
+  updateHandPointer(state, landmarks);
+
+  if (isClosedFist(landmarks)) {
+    pauseHandObject(state);
+    resetHandPinch(state);
+    return;
+  }
+
+  if (isOpenPalm(landmarks)) {
+    resumeHandObject(state);
+    resetHandPinch(state);
+    return;
+  }
+
+  if (isPinching(landmarks)) {
+    handleHandPinch(state, landmarks);
+    return;
   } else {
-    pinchStartDistance = null;
-    pinchStartScale = null;
+    resetHandPinch(state);
+  }
+
+  if (isIndexExtended(landmarks)) {
+    if (state.selectedObject) {
+      moveSelectedObject(state, landmarks);
+    }
+
+    updateDwellSelection(state, landmarks);
   }
 }
 
 
 // ==========================================
-// HAND RESULT PROCESSING
+// MEDIAPIPE RESULTS
 // ==========================================
 
 function onHandResults(results) {
-  if (
-    !results.multiHandLandmarks ||
-    results.multiHandLandmarks.length === 0
-  ) {
-    handPointer.style.display = "none";
+  if (!handTracking) return;
 
-    dwellTarget = null;
-    dwellStartTime = 0;
+  const landmarksList = results.multiHandLandmarks || [];
+  const handednessList = results.multiHandedness || [];
 
-    pinchStartDistance = null;
-    pinchStartScale = null;
+  handStates.left.visible = false;
+  handStates.right.visible = false;
 
-    $("handStatus").textContent =
-      "HAND TRACKING: SEARCHING";
+  const usedStates = new Set();
 
-    return;
-  }
+  landmarksList.forEach((landmarks, index) => {
+    const handedness = handednessList[index];
+    const state = getHandState(handedness, index);
 
-  const landmarks = results.multiHandLandmarks[0];
+    if (usedStates.has(state)) return;
 
-  // 주먹: 모든 오브젝트의 움직임과 회전 정지
-  if (isClosedFist(landmarks)) {
-    isGesturePaused = true;
+    usedStates.add(state);
 
-    $("labMode").textContent = "MODE: PAUSED";
+    processSingleHand(landmarks, state);
+  });
 
-    $("handStatus").textContent =
-      "CLOSED FIST · MOVEMENT PAUSED";
+  [handStates.left, handStates.right].forEach(state => {
+    if (!state.visible) {
+      state.dwellTarget = null;
+      state.dwellStartTime = 0;
+      resetHandPinch(state);
 
-    handPointer.style.display = "none";
+      if (state.pointer) {
+        state.pointer.style.display = "none";
+        state.pointer.classList.remove("locking");
+      }
+    }
+  });
 
-    pinchStartDistance = null;
-    pinchStartScale = null;
+  const detected = usedStates.size;
 
-    dwellTarget = null;
-    dwellStartTime = 0;
-
-    return;
-  }
-
-  // 손바닥: 정지 상태 해제
-  if (isOpenPalm(landmarks)) {
-    isGesturePaused = false;
-
-    $("labMode").textContent = "MODE: STANDARD";
-
-    $("handStatus").textContent =
-      "OPEN PALM · SYSTEM RESUMED";
-
-    handPointer.style.display = "none";
-
-    dwellTarget = null;
-    dwellStartTime = 0;
-
-    pinchStartDistance = null;
-    pinchStartScale = null;
-
-    return;
-  }
-
-  if (isGesturePaused) return;
-
-  if (isIndexExtended(landmarks)) {
-    $("handStatus").textContent =
-      "INDEX CONTROL ACTIVE";
-
-    handleIndexGesture(landmarks);
-  }
-
-  handleHandPinch(landmarks);
+  $("handStatus").textContent =
+    `HAND TRACKING: ${detected} HAND${detected === 1 ? "" : "S"} DETECTED`;
 }
 
 
 // ==========================================
-// 2D HOLOGRAPHIC SCANNER
+// 2D OBJECT SCANNER
 // ==========================================
 
-function scanCurrentFrame() {
+async function scanCurrentObject() {
   const video = $("cameraVideo");
 
-  if (!cameraStream || !video.videoWidth) {
+  if (
+    !video ||
+    !video.videoWidth ||
+    video.readyState < 2
+  ) {
     $("labStatus").textContent =
-      "CAMERA FRAME NOT AVAILABLE";
+      "CAMERA IMAGE NOT AVAILABLE";
     return;
   }
 
-  const width = 320;
-
-  const height = Math.round(
-    width * video.videoHeight / video.videoWidth
-  );
+  const width = video.videoWidth;
+  const height = video.videoHeight;
 
   scanCanvas = document.createElement("canvas");
-
   scanCanvas.width = width;
   scanCanvas.height = height;
 
   const context = scanCanvas.getContext("2d", {
     willReadFrequently: true
   });
-
-  if (!context) {
-    $("labStatus").textContent =
-      "SCANNER INITIALIZATION FAILED";
-    return;
-  }
 
   context.drawImage(video, 0, 0, width, height);
 
@@ -2339,95 +2218,108 @@ function scanCurrentFrame() {
 
   const pixels = imageData.data;
 
-  const output = context.createImageData(width, height);
-  const result = output.data;
-
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       const index = (y * width + x) * 4;
 
-      const left = ((y * width + x - 1) * 4);
-      const right = ((y * width + x + 1) * 4);
-      const top = (((y - 1) * width + x) * 4);
-      const bottom = (((y + 1) * width + x) * 4);
+      const right = index + 4;
+      const below = index + width * 4;
 
-      const horizontal =
-        Math.abs(pixels[right] - pixels[left]);
+      const current =
+        pixels[index] +
+        pixels[index + 1] +
+        pixels[index + 2];
 
-      const vertical =
-        Math.abs(pixels[bottom] - pixels[top]);
+      const rightValue =
+        pixels[right] +
+        pixels[right + 1] +
+        pixels[right + 2];
 
-      const edge = Math.min(
-        255,
-        horizontal + vertical
-      );
+      const belowValue =
+        pixels[below] +
+        pixels[below + 1] +
+        pixels[below + 2];
 
-      const brightness = edge > 35 ? edge : 0;
+      const edge =
+        Math.abs(current - rightValue) +
+        Math.abs(current - belowValue);
 
-      result[index] = 75;
-      result[index + 1] = 220;
-      result[index + 2] = 255;
-      result[index + 3] = brightness;
+      if (edge > 100) {
+        pixels[index] = 85;
+        pixels[index + 1] = 234;
+        pixels[index + 2] = 255;
+        pixels[index + 3] = 255;
+      } else {
+        pixels[index] = 0;
+        pixels[index + 1] = 8;
+        pixels[index + 2] = 16;
+        pixels[index + 3] = 0;
+      }
     }
   }
 
-  context.putImageData(output, 0, 0);
+  context.putImageData(imageData, 0, 0);
 
-  addScannedPlane(scanCanvas);
-
-  $("labStatus").textContent =
-    "HOLOGRAPHIC SCAN COMPLETE";
-}
-
-function addScannedPlane(canvas) {
-  if (!THREE || !scene) return;
-
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = new THREE.CanvasTexture(scanCanvas);
   texture.needsUpdate = true;
 
-  const geometry = new THREE.PlaneGeometry(
-    3.5,
-    3.5 * canvas.height / canvas.width
-  );
+  const geometry = new THREE.PlaneGeometry(3.2, 2.2);
 
   const material = new THREE.MeshBasicMaterial({
     map: texture,
     transparent: true,
-    opacity: 0.9,
     side: THREE.DoubleSide,
     depthWrite: false
   });
 
-  const plane = new THREE.Mesh(geometry, material);
+  const hologram = new THREE.Mesh(
+    geometry,
+    material
+  );
 
-  plane.position.set(
-    (Math.random() - 0.5) * 0.5,
-    (Math.random() - 0.5) * 0.5,
+  hologram.position.set(
+    0,
+    0,
     -0.5
   );
 
-  plane.userData.type = "scan";
-  plane.userData.isScan = true;
+  hologram.userData.objectType = "SCANNED HOLOGRAM";
+  hologram.userData.handPaused = false;
+  hologram.userData.handOwner = null;
 
-  scene.add(plane);
+  scene.add(hologram);
+  objects.push(hologram);
 
-  objects.push(plane);
-  scanImages.push(plane);
-
-  selectObject(plane);
+  selectObject(hologram);
   updateObjectCount();
+
+  scanImages.push({
+    canvas: scanCanvas,
+    texture,
+    object: hologram
+  });
+
+  $("labStatus").textContent =
+    "2D HOLOGRAM SCAN COMPLETE";
 }
 
-$("scanObject").addEventListener("click", scanCurrentFrame);
+$("scanObject").addEventListener("click", scanCurrentObject);
 
 
 // ==========================================
-// LAB SYSTEM STATUS
+// CLEANUP
 // ==========================================
 
 window.addEventListener("beforeunload", () => {
-  stopHandTracking();
-  stopCamera();
+  stopTimerInterval();
+
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => track.stop());
+  }
+
+  if (recognition && isListening) {
+    recognition.stop();
+  }
 
   if (animationFrame) {
     cancelAnimationFrame(animationFrame);
@@ -2438,9 +2330,6 @@ window.addEventListener("beforeunload", () => {
   }
 });
 
-console.log("J.A.R.V.I.S. SYSTEM INITIALIZATION COMPLETE.");
-
 </script>
-
 </body>
 </html>
